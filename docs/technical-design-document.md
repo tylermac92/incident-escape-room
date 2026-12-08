@@ -1197,7 +1197,7 @@ Each step removes more state, and none of them affects anything outside the proj
 
 ### 15.1 Deterministic test controls (not player features)
 
-- The `make test` profile starts the stack with `ESCAPE_TEST_MODE=1`. That enables a manual clock (`POST /api/test/clock/step`), fixed seeds on round creation, and immediate pre-roll.
+- The `make test` profile starts the stack with `ESCAPE_TEST_MODE=1`. That enables a manual clock (`POST /api/test/clock/step`), fixed seeds on round creation, and immediate pre-roll. The clock stays manual after **Start** too: in test mode the controller never sends `cmd.resume` or `cmd.pause`, so play time moves only on `POST /api/test/clock/step`.
 - A headless **scenario harness** (pytest) drives `sim` directly through the engine library, with no containers, so unit and scenario tests are fast.
 - **Scripted policies** act at chosen simulation times, for example "at T0+60 s, do X."
 - Test mode is unreachable from `make up`: the flag is not in the player profile, and test T-ISO-6 asserts that the test endpoints return 404 in player mode.

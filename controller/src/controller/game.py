@@ -146,8 +146,9 @@ class Session:
 class Game:
     """The controller's one session, and the file that mirrors it."""
 
-    def __init__(self, link, locked, path: Path = SESSION_FILE):
+    def __init__(self, link, locked, path: Path = SESSION_FILE, test_mode: bool = False):
         self.link, self.locked, self.path = link, locked, path  # locked() -> True while LOCKED (§5.6)
+        self.test_mode = test_mode  # ESCAPE_TEST_MODE=1: the test controls are on, and the clock is manual (CTL-19)
         self.results = path.with_name("results.jsonl")  # one line per completed round (CTL-17)
         self.session: Session | None = None
         self.lock = asyncio.Lock()  # one lifecycle request at a time
@@ -271,7 +272,26 @@ class Game:
         except LinkDown:
             raise ApiError(503, "sim_unavailable", "The link to the simulation is down.") from None
 
-    async def prepare(self) -> Round:
+    async def _clock(self, kind: str) -> None:
+        """Start or stop sim's real-time play. In test mode sim stays stepped: only clock_step moves time."""
+        if not self.test_mode:
+            await self._send({"type": kind})
+
+    async def clock_step(self, n: int) -> None:
+        """POST /api/test/clock/step (CTL-19): n engine steps of 100 ms, then their ticks."""
+        await self._test_command({"type": "cmd.step", "n": n})
+
+    async def inject(self, kind: str, duration_s: int) -> None:
+        """POST /api/test/inject (CTL-19, D-10)."""
+        await self._test_command({"type": "cmd.test_inject", "kind": kind, "duration_s": duration_s})
+
+    async def _test_command(self, cmd: dict) -> None:
+        rnd = self.session.current_round if self.session else None
+        if rnd is None or rnd.state not in ("BRIEFING", "ACTIVE", "PAUSED"):
+            raise ApiError(409, "invalid_state", "There is no round to drive.")
+        await self._send(cmd)
+
+    async def prepare(self, seed: int | None = None) -> Round:
         """POST /api/sessions/current/rounds: the next scenario, or a new attempt after an abort."""
         session = self.current()
         if session.status == "complete" or session.debriefed() == len(session.round_order):
@@ -288,11 +308,12 @@ class Game:
             scenario_id, attempt = current.scenario_id, current.attempt + 1
         else:
             raise ApiError(409, "invalid_state", f"The current round is still {current.state}.")
-        return self._begin(scenario_id, attempt)
+        return self._begin(scenario_id, attempt, seed=seed)
 
-    def _begin(self, scenario_id: str, attempt: int, retry: bool = True) -> Round:
+    def _begin(self, scenario_id: str, attempt: int, retry: bool = True, seed: int | None = None) -> Round:
         session, config = self.session, self.link.config
-        rnd = Round(new_id("r"), session.id, scenario_id, secrets.randbelow(2**31), attempt, session.mode,
+        seed = secrets.randbelow(2**31) if seed is None else seed  # an override only in test mode (CTL-19)
+        rnd = Round(new_id("r"), session.id, scenario_id, seed, attempt, session.mode,
                     time_limit_s=config["round_time_limit_s"], budget_total=config["budget"],
                     budget_remaining=config["budget"], briefing_opened_at=utc_now())
         session.rounds.append(rnd)
@@ -448,7 +469,7 @@ class Game:
         rnd = self._current(round_id, ("BRIEFING",))
         if self.locked():
             raise ApiError(423, "locked", "A safety check failed, so the game is locked.")
-        await self._send({"type": "cmd.resume"})
+        await self._clock("cmd.resume")
         self._move(rnd, "ACTIVE")
         rnd.on_call_at = utc_now()
         self.save()
@@ -456,7 +477,7 @@ class Game:
 
     async def pause(self, round_id: str) -> Round:
         rnd = self._current(round_id, ("ACTIVE",))
-        await self._send({"type": "cmd.pause"})
+        await self._clock("cmd.pause")
         self._move(rnd, "PAUSED")
         self._paused_at = time.monotonic()
         self.save()
@@ -464,7 +485,7 @@ class Game:
 
     async def resume(self, round_id: str) -> Round:
         rnd = self._current(round_id, ("PAUSED",))
-        await self._send({"type": "cmd.resume"})
+        await self._clock("cmd.resume")
         self._move(rnd, "ACTIVE")
         self._unpause(rnd)
         self.save()

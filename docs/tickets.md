@@ -1168,6 +1168,7 @@
   - **`POST /api/test/inject {kind: "ledger_slowdown", duration_s ∈ {10, 20}}` (D-10).** This multiplies `ledger` hold times by 8 for the duration, through `cmd.test_inject`. Values outside the enumerations return 422.
 - Without the flag, every `/api/test/*` path and the seed override return 404, and `sim` rejects `cmd.test_inject` and play-time `cmd.step` with `evt.error`.
 - The flag is set only by the `make test` profile (ENV-11).
+- In test mode the clock stays manual after **Start**: the controller never sends `cmd.resume` or `cmd.pause`, so play time moves only on `POST /api/test/clock/step`, and the tick-gap auto-pause (CTL-20) does not apply.
 
 **Dependencies:** CTL-04, ENV-11, SIM-10
 
