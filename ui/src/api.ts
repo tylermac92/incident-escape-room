@@ -48,15 +48,30 @@ export type Action = {
   submitted_at_ms: number; effective_at_ms: number;
 };
 
+export type FeedItem = {
+  id: string; t_ms: number; kind: string; text: string; customer: { name: string; city: string } | null; pre_alert: boolean;
+};
+export type CatalogEntry = {
+  type: string; label: string; targets: (string | null)[]; params: Record<string, (boolean | string)[]>;
+  delay_s: number; description: string; side_effects: string; cost: number; sandbox: string;
+};
+export type ActionRequest = {
+  client_request_id: string; type: string; target: string | null; params: Record<string, boolean | string>;
+};
 export type RoundView = {
   id: string; attempt: number; mode: "standard" | "practice"; state: RoundState; t0_ms: number | null;
   time_limit_s: number; budget_total: number; budget_remaining: number; outcome: string | null;
   abort_reason: string | null; t_ms: number | null; timer_elapsed_s: number; timer_remaining_s: number | null;
   health_checks: Check[]; alerts: Alert[]; actions: Action[]; statuses: Record<string, string>; nudged: boolean;
   alert_thresholds: Record<string, number> | null;
+  impact: { customers_affected_5m: number; open_tickets: number } | null; feed: FeedItem[];
+};
+export type Config = {
+  flags: Record<string, boolean>; retry_policy: Record<string, string>; timeout_ms: Record<string, number>;
+  pool_size: Record<string, number>; queue_cap: Record<string, number>;
 };
 export type Snapshot = RoundView & {
-  seq: number; services: Services; config: Record<string, unknown>; recent_changes: { t_ms: number; text: string }[];
+  seq: number; services: Services; config: Config; recent_changes: { t_ms: number; text: string }[];
 };
 
 async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
@@ -90,5 +105,8 @@ export const api = {
   lifecycle: (id: string, verb: "start" | "pause" | "resume" | "restart" | "end") =>
     call<RoundView>("POST", `/rounds/${id}/${verb}`),
   declare: (id: string) => call<RoundView>("POST", `/rounds/${id}/declare-resolved`),
+  catalog: () => call<{ actions: CatalogEntry[] }>("GET", "/actions/catalog"),
+  act: (id: string, body: ActionRequest) =>
+    call<{ action: Action; budget_remaining: number; sandbox_target: string }>("POST", `/rounds/${id}/actions`, body),
   metrics: (id: string, sinceMs: number) => call<{ samples: Sample[] }>("GET", `/rounds/${id}/metrics?since_ms=${sinceMs}`),
 };

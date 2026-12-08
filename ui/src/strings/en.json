@@ -67,8 +67,8 @@
     },
     "pause": "Pause",
     "resume": "Resume",
-    "paused": "Paused — the clock is stopped.",
     "declare": "Declare resolved",
+    "declarePenalty": "−{points} points for declaring too early.",
     "regions": {
       "health": "Status and health",
       "metrics": "Metrics",
@@ -201,6 +201,113 @@
     },
     "chart": "{service} {family}",
     "toggle": "Show {series}",
-    "byReason": "by reason"
+    "byReason": "by reason",
+    "table": "View as table",
+    "detail": {
+      "close": "Close table",
+      "time": "Time from alert",
+      "summary": "Summary"
+    },
+    "summary": {
+      "series": "{name}: now {now} {unit}, between {low} and {high} over the last {minutes} min, {trend}.",
+      "none": "{name}: no data over the last {minutes} min.",
+      "rising": "rising",
+      "falling": "falling",
+      "steady": "steady"
+    }
+  },
+  "changes": {
+    "time": "Time from alert",
+    "change": "Change",
+    "yesterday": "Yesterday",
+    "none": "No recent changes."
+  },
+  "config": {
+    "note": "Read-only. Actions change these settings.",
+    "flags": "Feature flags",
+    "retry": "Retry policy",
+    "timeouts": "Timeouts",
+    "pools": "Pool sizes",
+    "caps": "Queue caps",
+    "on": "on",
+    "off": "off",
+    "ms": "{value} ms",
+    "conns": "{value} connections",
+    "msgs": "{value} messages"
+  },
+  "impact": {
+    "affected": "Customers affected, last 5 min",
+    "tickets": "Open support tickets",
+    "feed": "Customer messages",
+    "none": "No customer messages.",
+    "beforeAlert": "Before the alert",
+    "from": "{name}, {city}",
+    "announce": "Customer message: {text}"
+  },
+  "actions": {
+    "confirmAll": "Confirm all actions",
+    "confirmAllHint": "Actions costing 3 points or more always ask first. Saved in this browser only.",
+    "cost": "{cost} pt",
+    "costs": "{cost} pts",
+    "delay": "takes effect after {delay} s",
+    "target": "Target",
+    "run": "Run",
+    "running": "Sending…",
+    "loading": "Loading actions…",
+    "onlyActive": "Actions can be run while you're on call.",
+    "params": {
+      "enabled": "Set to",
+      "mode": "Mode"
+    },
+    "values": {
+      "true": "on",
+      "false": "off",
+      "backoff": "backoff",
+      "aggressive": "aggressive"
+    },
+    "everything": "every service",
+    "dialog": {
+      "target": "Target",
+      "cost": "Cost",
+      "delay": "Delay",
+      "sideEffects": "Side effects",
+      "budgetAfter": "Budget after",
+      "budgetAfterValue": "{remaining} of {total} points",
+      "jobsLost": "Queued jobs will be lost.",
+      "sandbox": "Simulated action: affects only this sandbox.",
+      "confirm": "Run action",
+      "cancel": "Cancel",
+      "seconds": "{delay} s"
+    },
+    "log": {
+      "time": "Time from alert",
+      "action": "Action",
+      "target": "Target",
+      "cost": "Cost",
+      "status": "Status",
+      "none": "No actions yet.",
+      "statuses": {
+        "pending": "pending",
+        "completed": "completed",
+        "refunded": "refunded (cost returned)",
+        "rejected": "rejected"
+      },
+      "rejectedBecause": "rejected: {reason}"
+    }
+  },
+  "pause": {
+    "heading": "Paused",
+    "body": "The clock is stopped and nothing changes in the simulation until you resume.",
+    "resume": "Resume",
+    "restart": "Restart round",
+    "reset": "Reset session",
+    "restartTitle": "Restart this round?",
+    "restartBody": "You'll start this incident again from the briefing, with a full budget and a fresh timer. This attempt won't be scored.",
+    "resetTitle": "Reset the session?",
+    "resetBody": "You'll start a new session of three rounds from round 1. Results already saved are kept.",
+    "confirmRestart": "Restart round",
+    "confirmReset": "Reset session",
+    "cancel": "Cancel",
+    "timerPaused": "paused"
   }
 }

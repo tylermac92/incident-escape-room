@@ -2,9 +2,12 @@
 // grid (centre), customer impact (right), and the tool drawer. It runs off the 1 Hz round stream.
 import { useEffect, useRef, useState } from "react";
 import type { Go } from "../App";
-import { api, type Alert, type RoundView, type Snapshot } from "../api";
+import { api, ApiError, type Alert, type CatalogEntry, type RoundView, type Snapshot } from "../api";
 import { clock, crossed } from "../lib/timer";
 import { HealthPanel } from "./HealthPanel";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { Drawer } from "./Drawer";
+import { ImpactPanel } from "./ImpactPanel";
 import { MetricGrid } from "./MetricGrid";
 import { useRoundStream } from "../stream";
 import { fill, strings } from "../strings";
@@ -14,6 +17,14 @@ const S = strings.console;
 export function Console({ roundId, go }: { roundId: string; go: Go }) {
   const feed = useRoundStream(roundId);
   const snapshot = feed.snapshot;
+  const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
+  useEffect(() => {
+    if (catalog !== null) return;
+    const load = () => api.catalog().then((c) => setCatalog(c.actions), () => undefined);
+    void load();
+    const timer = window.setInterval(load, 5000); // until the link to sim is up
+    return () => window.clearInterval(timer);
+  }, [catalog]);
   useEffect(() => {
     if (snapshot?.state === "DEBRIEF") go({ name: "debrief", roundId });
   }, [snapshot?.state, roundId, go]);
@@ -25,6 +36,9 @@ export function Console({ roundId, go }: { roundId: string; go: Go }) {
       {!feed.connected && <p className="notice game" role="status">{S.reconnecting}</p>}
       {feed.notice && snapshot.state !== "ABORTED" && <p className="notice game" role="status">{feed.notice.message}</p>}
       {snapshot.state === "ABORTED" && <Aborted round={snapshot} go={go} />}
+      {snapshot.state === "PAUSED" && <PauseOverlay round={snapshot} apply={feed.patch} go={go} />}
+      {/* Paused: blurred and inert, so the evidence can't be studied while the clock is stopped. */}
+      <div className={snapshot.state === "PAUSED" ? "dashboard paused" : "dashboard"} inert={snapshot.state === "PAUSED"}>
       <div className="regions">
         <section className="region region-left" aria-label={S.regions.health}>
           <HealthPanel snapshot={snapshot} />
@@ -32,9 +46,12 @@ export function Console({ roundId, go }: { roundId: string; go: Go }) {
         <section className="region region-center" aria-label={S.regions.metrics}>
           <MetricGrid snapshot={snapshot} samples={feed.samples} />
         </section>
-        <section className="region region-right" aria-label={S.regions.impact} />
+        <section className="region region-right" aria-label={S.regions.impact}>
+          <ImpactPanel snapshot={snapshot} />
+        </section>
       </div>
-      <Drawer />
+      <Drawer snapshot={snapshot} catalog={catalog} patch={feed.patch} />
+      </div>
     </div>
   );
 }
@@ -50,7 +67,10 @@ function TopBar({ snapshot, apply, go }: { snapshot: Snapshot; apply: (v: Partia
       apply(view);
       if (view.state === "DEBRIEF") go({ name: "debrief", roundId: view.id });
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : strings.errors.unreachable); // e.g. "Not yet — …" (§12.3)
+      const text = e instanceof Error ? e.message : strings.errors.unreachable;
+      // A premature declaration: the server's "Not yet — …" plus the penalty, which is 0 past the cap (§11.3).
+      const penalty = e instanceof ApiError && e.code === "not_stable" ? Number(e.details.penalty) : 0;
+      setMessage(penalty > 0 ? `${text} ${fill(S.declarePenalty, { points: penalty })}` : text);
     }
     setBusy(false);
   };
@@ -71,7 +91,6 @@ function TopBar({ snapshot, apply, go }: { snapshot: Snapshot; apply: (v: Partia
           {S.declare}
         </button>
       </div>
-      {state === "PAUSED" && <p className="topbar-message" role="status">{S.paused}</p>}
       {message && <p className="topbar-message" role="alert">{message}</p>}
     </header>
   );
@@ -110,14 +129,16 @@ function Timer({ snapshot }: { snapshot: Snapshot }) {
   const r = 16;
   const circumference = 2 * Math.PI * r;
   return (
-    <div className="timer">
+    <div className={snapshot.state === "PAUSED" ? "timer frozen" : "timer"}>
       <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
         <circle cx="20" cy="20" r={r} className="ring-track" />
         <circle cx="20" cy="20" r={r} className="ring" strokeDasharray={`${fraction * circumference} ${circumference}`}
                 transform="rotate(-90 20 20)" />
       </svg>
       <div>
-        <div className="small">{practice ? S.timer.elapsedLabel : S.timer.label}</div>
+        <div className="small">
+          {practice ? S.timer.elapsedLabel : S.timer.label}{snapshot.state === "PAUSED" && ` · ${strings.pause.timerPaused}`}
+        </div>
         <div className="timer-text">{clock(seconds)}</div>
       </div>
       <span className="sr-only" aria-live="polite">{announcement}</span>
@@ -149,23 +170,47 @@ function Aborted({ round, go }: { round: Snapshot; go: Go }) {
   );
 }
 
-const TABS = ["actions", "changes", "config", "log"] as const;
-
-function Drawer() {
-  const [tab, setTab] = useState<(typeof TABS)[number]>("actions");
+// Pause (UI-11, §6.1): Resume, Restart round or Reset session, the last two after a confirmation.
+function PauseOverlay({ round, apply, go }: { round: Snapshot; apply: (v: Partial<Snapshot>) => void; go: Go }) {
+  const P = strings.pause;
+  const [asking, setAsking] = useState<"restart" | "reset" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  const attempt = async (call: () => Promise<void>) => {
+    setAsking(null);
+    setError(null);
+    try {
+      await call();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : strings.errors.unreachable);
+    }
+  };
+  const resume = () => attempt(async () => apply(await api.lifecycle(round.id, "resume")));
+  const restart = () => attempt(async () => { await api.lifecycle(round.id, "restart"); go({ name: "briefing" }); });
+  const reset = () => attempt(async () => { await api.createSession(); await api.prepareRound(); go({ name: "briefing" }); });
   return (
-    <section className="drawer" aria-label={S.drawer.label}>
-      <div role="tablist" aria-label={S.drawer.label}>
-        {TABS.map((t) => (
-          <button key={t} role="tab" id={`tab-${t}`} aria-selected={tab === t} aria-controls={`panel-${t}`}
-                  onClick={() => setTab(t)}>
-            {S.drawer[t]}
-          </button>
-        ))}
+    <section className="pause-overlay" aria-labelledby="pause-heading">
+      <h2 id="pause-heading" ref={heading} tabIndex={-1}>{P.heading}</h2>
+      <p>{P.body}</p>
+      <div className="pause-buttons">
+        <button className="primary" onClick={resume}>{P.resume}</button>
+        <button onClick={() => setAsking("restart")}>{P.restart}</button>
+        <button onClick={() => setAsking("reset")}>{P.reset}</button>
       </div>
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="drawer-panel">
-        <p className="muted">{S.drawer.empty}</p>
-      </div>
+      {error && <p className="inline-error" role="alert">{error}</p>}
+      {asking === "restart" && (
+        <ConfirmDialog title={P.restartTitle} confirmLabel={P.confirmRestart} cancelLabel={P.cancel}
+                       onConfirm={restart} onCancel={() => setAsking(null)}>
+          <p>{P.restartBody}</p>
+        </ConfirmDialog>
+      )}
+      {asking === "reset" && (
+        <ConfirmDialog title={P.resetTitle} confirmLabel={P.confirmReset} cancelLabel={P.cancel}
+                       onConfirm={reset} onCancel={() => setAsking(null)}>
+          <p>{P.resetBody}</p>
+        </ConfirmDialog>
+      )}
     </section>
   );
 }
