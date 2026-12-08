@@ -30,7 +30,7 @@ def error(response):
 
 
 def test_live(client):
-    assert client.get("/api/health/live").json() == {"status": "live"}
+    assert client.get("/api/health/live").json() == {"status": "live", "pack_version": None}
 
 
 def test_ready_fails_closed_before_first_check(client):

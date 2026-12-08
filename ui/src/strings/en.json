@@ -2,6 +2,205 @@
   "app": {
     "title": "Incident Escape Room",
     "simulationLabel": "SIMULATION · Larkspur Goods sandbox",
-    "devRibbon": "DEV BUILD"
+    "devRibbon": "DEV BUILD",
+    "loading": "Loading…"
+  },
+  "footer": {
+    "build": "Build {version}",
+    "pack": "Scenario pack {version}",
+    "packUnknown": "Scenario pack not loaded yet"
+  },
+  "errors": {
+    "unreachable": "Can't reach the game. This is a problem with the game, not part of the incident."
+  },
+  "welcome": {
+    "heading": "Incident Escape Room",
+    "intro": "Three short on-call shifts at a pretend online store. Find what's wrong, fix it with as little change as you can, and declare it resolved once it's stable.",
+    "safety": "Everything you see is a simulation of a made-up store running on your computer. Actions here only change the simulation. Never practice these actions on real systems; use the sandbox.",
+    "statusLabel": "Environment",
+    "ready": "Sandbox verified: local only",
+    "starting": "Starting… waiting for the simulation.",
+    "problem": "Environment problem: the game can't start right now. This is a problem with the game, not part of the incident.",
+    "locked": "Safety check failed — the game has stopped. Run make down and then make up.",
+    "start": "Start session",
+    "starting_session": "Starting…"
+  },
+  "briefing": {
+    "heading": "Briefing",
+    "round": "Round {n} of {total}",
+    "rules": [
+      "You're on call for Larkspur Goods (a pretend store simulated on your machine). An alert just fired.",
+      "You have **{minutes} minutes** and a **change budget of {budget} points**. Looking is free; changes cost points.",
+      "Fixes that touch less are cheaper. **Restart everything** works, but it's expensive and customers notice.",
+      "When you think it's fixed, watch the health checks. Only **declare resolved** when everything has stayed green for a full minute.",
+      "You score points for fast recovery, low customer impact, a fix that actually holds, and leftover budget."
+    ],
+    "mapHeading": "How the store fits together",
+    "mapDescription": "Orders go from api into the jobs queue, worker takes them from jobs and writes them to ledger, and api also reads from ledger directly.",
+    "mapReads": "reads",
+    "preparing": "Preparing the round…",
+    "ready": "The alert is waiting for you.",
+    "aborted": "The round couldn't be prepared. This is a problem with the game, not part of the incident.",
+    "retry": "Try again",
+    "goOnCall": "Go on call"
+  },
+  "console": {
+    "heading": "Incident console",
+    "connecting": "Connecting to the game…",
+    "reconnecting": "Reconnecting to the game…",
+    "alert": {
+      "page": "Page",
+      "firing": "FIRING",
+      "cleared": "CLEARED",
+      "clearedHint": "Alert cleared — verify before declaring.",
+      "secondary": "Also firing",
+      "none": "No alert"
+    },
+    "timer": {
+      "label": "Time left",
+      "elapsedLabel": "Time on call",
+      "announce": "{time} left"
+    },
+    "budget": {
+      "label": "Change budget",
+      "left": "{remaining} of {total} points left"
+    },
+    "pause": "Pause",
+    "resume": "Resume",
+    "paused": "Paused — the clock is stopped.",
+    "declare": "Declare resolved",
+    "regions": {
+      "health": "Status and health",
+      "metrics": "Metrics",
+      "impact": "Customer impact"
+    },
+    "drawer": {
+      "label": "Tools",
+      "actions": "Actions",
+      "changes": "Recent changes",
+      "config": "Config",
+      "log": "Action log",
+      "empty": "Nothing to show yet."
+    },
+    "aborted": {
+      "sim_unavailable": "The simulation stopped, so this round can't continue.",
+      "controller_restart": "The game restarted, so this round can't continue.",
+      "isolation_check_failed": "Safety check failed — the game has stopped. Run make down and then make up.",
+      "preroll_no_alert": "The round couldn't be prepared.",
+      "player_restart": "This round was restarted.",
+      "gameProblem": "This is a problem with the game, not part of the incident.",
+      "restart": "Restart round"
+    }
+  },
+  "debrief": {
+    "heading": "Debrief",
+    "nextRound": "Continue"
+  },
+  "summary": {
+    "heading": "Session summary",
+    "newSession": "Start a new session"
+  },
+  "health": {
+    "servicesHeading": "Services",
+    "checksHeading": "Health checks",
+    "status": {
+      "Up": "Up",
+      "Restarting": "Restarting",
+      "Crash-looping": "Crash-looping"
+    },
+    "passing": "passing",
+    "failing": "failing",
+    "pending": "Change pending on {target} · {seconds} s",
+    "everything": "everything",
+    "nudge": "Things look steady. Ready to declare?",
+    "dismiss": "Dismiss",
+    "checks": {
+      "api_errors": "api errors",
+      "api_latency": "api latency (p95)",
+      "worker_errors": "worker errors",
+      "worker_status": "worker status",
+      "ledger_errors": "ledger errors",
+      "ledger_latency": "ledger latency (p95)",
+      "ledger_pool": "ledger.db pool",
+      "ledger_requests": "ledger.requests",
+      "ledger_retry_share": "ledger retry share",
+      "jobs_backlog": "jobs backlog"
+    },
+    "values": {
+      "pct": "{value}% · passes below {threshold}%",
+      "ms": "{value} ms · passes below {threshold} ms",
+      "status": "{value} · passes when {threshold}",
+      "share": "{value}% · passes below {threshold}%",
+      "count": "{value} queued · passes below {threshold}",
+      "backlog": "{depth} messages, trend {slope}/s · passes below {threshold} and not rising"
+    }
+  },
+  "metrics": {
+    "heading": "Metrics",
+    "range": "Time range",
+    "ranges": {
+      "5m": "5 min",
+      "15m": "15 min",
+      "alert": "Since alert"
+    },
+    "families": {
+      "latency": "Latency",
+      "errors": "Error rate",
+      "throughput": "Throughput",
+      "queue": "Queue depth",
+      "pool": "Pool usage"
+    },
+    "glossary": {
+      "latency": "How long requests take, in milliseconds, over the last 10 s. p95: 95% of requests were faster.",
+      "errors": "Share of finished requests (or job attempts) that failed, over the last 10 s, by reason.",
+      "throughput": "Requests finished per second, averaged over the last 10 s.",
+      "queue": "Messages waiting or in progress, sampled each second.",
+      "pool": "Connections checked out, averaged over the second, out of the pool's size."
+    },
+    "units": {
+      "ms": "ms",
+      "pct": "%",
+      "rps": "/s",
+      "msgs": "msgs",
+      "conns": "conns"
+    },
+    "dash": {
+      "apiQueue": "api has no queue: it handles each request as it arrives."
+    },
+    "series": {
+      "p50": "p50",
+      "p95": "p95",
+      "attemptP95": "attempt p95",
+      "total": "total",
+      "timeout": "timeout",
+      "pool_timeout": "pool_timeout",
+      "queue_full": "queue_full",
+      "downstream_timeout": "downstream_timeout",
+      "crash": "crash",
+      "unavailable": "unavailable",
+      "read": "read",
+      "receipt_export": "receipt_export",
+      "order": "order",
+      "attempts": "attempts",
+      "completed": "completed",
+      "api.first": "api first",
+      "api.retry": "api retry",
+      "worker.first": "worker first",
+      "worker.retry": "worker retry",
+      "jobs": "jobs",
+      "headAttempts": "head delivery attempts",
+      "dlq": "jobs.dlq",
+      "ledgerRequests": "ledger.requests",
+      "inUse": "in use"
+    },
+    "lines": {
+      "check": "health check",
+      "alert": "alert",
+      "cap": "cap",
+      "size": "pool size"
+    },
+    "chart": "{service} {family}",
+    "toggle": "Show {series}",
+    "byReason": "by reason"
   }
 }

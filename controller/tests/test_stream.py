@@ -45,6 +45,7 @@ def test_play_is_streamed_without_hidden_fields_until_the_debrief(tmp_path):
     assert actions == ["pending", "completed"]
     snapshot = next(m for m in messages if m["type"] == "snapshot")
     assert {"services", "config", "recent_changes", "health_checks", "timer_remaining_s", "budget_remaining"} <= set(snapshot)
+    assert snapshot["alert_thresholds"]["api_latency_p95_ms"] == 1000
 
 
 def test_nothing_is_streamed_during_the_preroll(tmp_path):
@@ -99,3 +100,14 @@ def test_the_routes():
     assert closed.value.code == 4404
     response = client.get("/api/rounds/r_x/metrics?since_ms=0")
     assert (response.status_code, response.json()["error"]["code"]) == (404, "not_found")
+
+
+def test_the_view_carries_the_stability_nudge(tmp_path):
+    async def main():
+        game, rnd, link = await on_call(tmp_path, HEALS)  # healthy from T0 + 6 s
+        await link.tick(184)
+        before = game.view(rnd)["nudged"]
+        await link.tick()  # T0 + 186 s: 180 s stable
+        return before, game.view(rnd)["nudged"]
+
+    assert asyncio.run(main()) == (False, True)
