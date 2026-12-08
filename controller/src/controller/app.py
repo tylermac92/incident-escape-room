@@ -6,11 +6,12 @@ code says why: `locked` when an isolation check failed, `sim_unavailable` when t
 
 import asyncio
 import contextlib
+import os
 from pathlib import Path
 from typing import Literal
 
 import isolation
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
@@ -29,7 +30,8 @@ HOST_LOCK = Path("/tmp/escape-host-lock")
 # Fail closed until the startup check has run.
 state = {"isolation": {"status": "fail", "failed": ["not_run"]}}
 link = Link()
-game = Game(link, locked=lambda: isolation_result()["status"] != "pass")
+game = Game(link, locked=lambda: isolation_result()["status"] != "pass",
+            test_mode=os.environ.get("ESCAPE_TEST_MODE") == "1")  # only the `make test` profile sets it (ENV-11)
 
 
 def envelope(status: int, code: str, message: str, details: dict | None = None) -> JSONResponse:
@@ -52,6 +54,7 @@ async def recheck_isolation() -> None:
     while True:
         await asyncio.sleep(CHECK_INTERVAL_S)
         state["isolation"] = await asyncio.to_thread(isolation.run)
+        await game.fail_closed()  # sim's and the host's checks lock it too, between ticks
 
 
 @contextlib.asynccontextmanager
@@ -130,15 +133,50 @@ def complete_session() -> dict:
     return game.complete().summary()
 
 
+class NewRound(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    seed: int | None = Field(None, ge=0, lt=2**31)  # test mode only (CTL-19)
+
+
 @app.post("/api/sessions/current/rounds", status_code=201)
-async def prepare_round() -> dict:
+async def prepare_round(body: NewRound | None = None) -> dict:
+    seed = body.seed if body else None
+    if seed is not None:
+        test_only()
     async with game.lock:
-        return game.view(await game.prepare())
+        return game.view(await game.prepare(seed))
 
 
 @app.get("/api/rounds/{round_id}")
 def get_round(round_id: str) -> dict:
     return game.view(game.round(round_id))
+
+
+@app.get("/api/rounds/{round_id}/debrief")
+def get_debrief(round_id: str) -> dict:
+    return game.debrief(round_id)
+
+
+@app.get("/api/rounds/{round_id}/metrics")
+def get_metrics(round_id: str, since_ms: int = -1) -> dict:
+    return game.metric_history(round_id, since_ms)
+
+
+@app.websocket("/api/rounds/{round_id}/stream")
+async def stream(ws: WebSocket, round_id: str) -> None:
+    try:
+        queue = game.subscribe(round_id)
+    except ApiError:
+        await ws.close(code=4404)  # no such round
+        return
+    try:
+        await ws.accept()
+        while True:
+            await ws.send_json(await queue.get())
+    except (WebSocketDisconnect, RuntimeError):
+        pass  # the client left
+    finally:
+        game.unsubscribe(queue)
 
 
 @app.get("/api/actions/catalog")
@@ -169,8 +207,46 @@ async def declare_resolved(round_id: str) -> dict:
         return game.view(await game.declare(round_id))
 
 
+# Test mode (CTL-19, §15.1). The check is a dependency, so it answers 404 before the body is validated.
+
+def test_only() -> None:
+    if not game.test_mode:
+        raise ApiError(404, "not_found", "Not found.")
+
+
+test_api = APIRouter(prefix="/api/test", dependencies=[Depends(test_only)])
+
+
+class ClockStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    n: int = Field(ge=1, le=600)  # sim's limit per cmd.step
+
+
+class Inject(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["ledger_slowdown"]
+    duration_s: Literal[10, 20]
+
+
+@test_api.post("/clock/step")
+async def clock_step(body: ClockStep) -> dict:
+    async with game.lock:
+        await game.clock_step(body.n)
+    return {"stepped": body.n}
+
+
+@test_api.post("/inject")
+async def inject(body: Inject) -> dict:
+    async with game.lock:
+        await game.inject(body.kind, body.duration_s)
+    return {"injected": body.kind, "duration_s": body.duration_s}
+
+
+app.include_router(test_api)
+
+
 # Last: a path parameter here would otherwise catch /actions and /declare-resolved.
 @app.post("/api/rounds/{round_id}/{verb}")
-async def lifecycle(round_id: str, verb: Literal["start", "pause", "resume", "restart"]) -> dict:
+async def lifecycle(round_id: str, verb: Literal["start", "pause", "resume", "restart", "end"]) -> dict:
     async with game.lock:
         return game.view(await getattr(game, verb)(round_id))

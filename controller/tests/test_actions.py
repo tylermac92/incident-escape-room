@@ -13,12 +13,12 @@ from controller.game import Game
 BROKEN = lambda t: services(error_pct=10) if t > ONSET_MS else services()  # noqa: E731  pages at 730 s
 
 
-async def on_call(tmp_path, script=BROKEN):
+async def on_call(tmp_path, script=BROKEN, mode="standard"):
     """A standard round that has just gone ACTIVE, with a sim that ticks only when told."""
     link = FakeSim(script, manual=True)
     game = Game(link, lambda: False, tmp_path / "session.json")
     game.content = CONTENT
-    await game.new_session("standard")
+    await game.new_session(mode)
     rnd = await game.prepare()
     while rnd.state == "PREPARING":
         await asyncio.sleep(0)

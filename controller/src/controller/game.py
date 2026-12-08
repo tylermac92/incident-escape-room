@@ -12,17 +12,22 @@ and the round enters BRIEFING. One task per round is the only reader of link.eve
 """
 
 import asyncio
+import base64
 import dataclasses
+import importlib.metadata
 import json
 import os
 import random
 import secrets
 import time
+import zlib
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
 from controller import actions as catalog
+from controller import debrief
 from controller.alerts import Alerts
 from controller.errors import ApiError
 from controller.feed import Feed
@@ -33,6 +38,7 @@ from controller.link import HEARTBEAT_TIMEOUT_S, LinkDown
 
 SCENARIO_IDS = ("pool_leak", "poison_message", "retry_storm")  # the closed set sim also enforces
 SESSION_FILE = Path("/data/session.json")
+BUILD_VERSION = importlib.metadata.version("escape-controller")
 
 # §6.1. BRIEFING -> ABORTED is not in the diagram; it is for game failures only (sim lost, isolation).
 TRANSITIONS = {
@@ -48,6 +54,15 @@ LIVE = ("PREPARING", "BRIEFING", "ACTIVE", "PAUSED")  # a controller restart abo
 NUDGE_AFTER_MS = 180_000  # stable this long without a declaration: one nudge (§6.4)
 PREROLL_LIMIT_MS = 900_000  # no page this long after onset: preroll_no_alert
 STEPS_PER_S = 10
+TICK_GAP_S = 3  # no tick this long while ACTIVE: pause, so nobody is timed without evidence (§13)
+GAME_PROBLEM = "This is a problem with the game, not part of the incident."
+NOTICES = {  # system_notice text (CTL-20); the UI shows these in the neutral game banner
+    "ticks_missing": f"The game stopped updating, so the round is paused. {GAME_PROBLEM}",
+    "sim_unavailable": f"The simulation stopped, so this round can't continue. {GAME_PROBLEM}",
+    "isolation_check_failed": f"A safety check failed, so the game is locked. {GAME_PROBLEM}",
+}
+METRIC_SAMPLES = 900  # 15 minutes of 1 s samples, in memory only (§8.5)
+STREAM_QUEUE = 1000  # messages a slow stream client may fall behind by; its snapshots catch it up
 ABORT_REASONS = ("sim_unavailable", "controller_restart", "isolation_check_failed", "preroll_no_alert", "player_restart")
 
 
@@ -80,6 +95,7 @@ class Round:
     held: bool | None = None  # the root cause was neutralized at the end of the round (§6.4)
     score: dict | None = None  # components and total (CTL-15); aborted rounds have none
     abort_reason: str | None = None
+    debrief: dict | None = None  # built on entering DEBRIEF (CTL-16); served only by GET .../debrief
     # Wall-clock phase times, UTC (D-12).
     briefing_opened_at: str | None = None
     on_call_at: str | None = None
@@ -137,8 +153,10 @@ class Session:
 class Game:
     """The controller's one session, and the file that mirrors it."""
 
-    def __init__(self, link, locked, path: Path = SESSION_FILE):
+    def __init__(self, link, locked, path: Path = SESSION_FILE, test_mode: bool = False):
         self.link, self.locked, self.path = link, locked, path  # locked() -> True while LOCKED (§5.6)
+        self.test_mode = test_mode  # ESCAPE_TEST_MODE=1: the test controls are on, and the clock is manual (CTL-19)
+        self.results = path.with_name("results.jsonl")  # one line per completed round (CTL-17)
         self.session: Session | None = None
         self.lock = asyncio.Lock()  # one lifecycle request at a time
         self._paused_at: float | None = None
@@ -153,6 +171,11 @@ class Game:
         self.feed: Feed | None = None
         self.actions: list[dict] = []  # the current round's PlayerAction log (CTL-12, CTL-13)
         self._requests: dict = {}  # client_request_id -> the original response or ApiError
+        self._lead: dict | None = None  # the scenario's leading signal (D-08)
+        self._signal: list[tuple[int, float]] = []  # its value each tick, for the first visible signal
+        self.metrics: deque = deque(maxlen=METRIC_SAMPLES)  # {t_ms, services} per tick (CTL-18)
+        self._subscribers: dict[asyncio.Queue, str] = {}  # stream queue -> its round id
+        self._seq = 0  # the current round's stream message counter
 
     def save(self) -> None:
         if self.session is None:
@@ -163,6 +186,30 @@ class Game:
             os.replace(tmp, self.path)
         except OSError as e:  # the game still works; only a controller restart would lose it (§13)
             print(f"controller: could not save {self.path}: {e}", flush=True)
+
+    def _append(self, line: dict) -> bool:
+        """Add a line to results.jsonl. False if it could not be written; the game goes on (§13)."""
+        try:
+            with self.results.open("a") as f:
+                f.write(json.dumps(line) + "\n")
+            return True
+        except OSError as e:
+            print(f"controller: could not save {self.results}: {e}", flush=True)
+            return False
+
+    def _record(self, rnd: Round) -> None:
+        """The round's result (CTL-17): no player data, no metric samples; the event log compressed."""
+        line = {k: v for k, v in dataclasses.asdict(rnd).items() if k not in ("state", "abort_reason", "debrief")}
+        log = base64.b64encode(zlib.compress(json.dumps(self.events).encode())).decode()
+        line |= {"pack_version": self.link.pack_version, "build_version": BUILD_VERSION,
+                 "first_signal_ms": rnd.debrief["first_signal_ms"], "actions": self.actions, "events_zlib_b64": log}
+        if not self._append(line):
+            rnd.debrief["note"] = debrief.SAVE_FAILED
+
+    def _close_debrief(self, rnd: Round) -> None:
+        """The player left the debrief: its results line is already written, so add a follow-up (D-12)."""
+        rnd.debrief_closed_at = utc_now()
+        self._append({"round_id": rnd.id, "debrief_closed_at": rnd.debrief_closed_at})
 
     def load(self) -> None:
         try:
@@ -202,7 +249,7 @@ class Game:
         if session.debriefed() < len(session.round_order):
             raise ApiError(409, "invalid_state", "The session still has rounds to play.")
         session.status = "complete"
-        session.current_round.debrief_closed_at = utc_now()
+        self._close_debrief(session.current_round)
         self.save()
         return session
 
@@ -232,7 +279,26 @@ class Game:
         except LinkDown:
             raise ApiError(503, "sim_unavailable", "The link to the simulation is down.") from None
 
-    async def prepare(self) -> Round:
+    async def _clock(self, kind: str) -> None:
+        """Start or stop sim's real-time play. In test mode sim stays stepped: only clock_step moves time."""
+        if not self.test_mode:
+            await self._send({"type": kind})
+
+    async def clock_step(self, n: int) -> None:
+        """POST /api/test/clock/step (CTL-19): n engine steps of 100 ms, then their ticks."""
+        await self._test_command({"type": "cmd.step", "n": n})
+
+    async def inject(self, kind: str, duration_s: int) -> None:
+        """POST /api/test/inject (CTL-19, D-10)."""
+        await self._test_command({"type": "cmd.test_inject", "kind": kind, "duration_s": duration_s})
+
+    async def _test_command(self, cmd: dict) -> None:
+        rnd = self.session.current_round if self.session else None
+        if rnd is None or rnd.state not in ("BRIEFING", "ACTIVE", "PAUSED"):
+            raise ApiError(409, "invalid_state", "There is no round to drive.")
+        await self._send(cmd)
+
+    async def prepare(self, seed: int | None = None) -> Round:
         """POST /api/sessions/current/rounds: the next scenario, or a new attempt after an abort."""
         session = self.current()
         if session.status == "complete" or session.debriefed() == len(session.round_order):
@@ -242,18 +308,19 @@ class Game:
         if current is None:
             scenario_id, attempt = session.round_order[0], 1
         elif current.state == "DEBRIEF":
-            current.debrief_closed_at = utc_now()
+            self._close_debrief(current)
             session.current_index += 1
             scenario_id, attempt = session.round_order[session.current_index], 1
         elif current.state == "ABORTED":
             scenario_id, attempt = current.scenario_id, current.attempt + 1
         else:
             raise ApiError(409, "invalid_state", f"The current round is still {current.state}.")
-        return self._begin(scenario_id, attempt)
+        return self._begin(scenario_id, attempt, seed=seed)
 
-    def _begin(self, scenario_id: str, attempt: int, retry: bool = True) -> Round:
+    def _begin(self, scenario_id: str, attempt: int, retry: bool = True, seed: int | None = None) -> Round:
         session, config = self.session, self.link.config
-        rnd = Round(new_id("r"), session.id, scenario_id, secrets.randbelow(2**31), attempt, session.mode,
+        seed = secrets.randbelow(2**31) if seed is None else seed  # an override only in test mode (CTL-19)
+        rnd = Round(new_id("r"), session.id, scenario_id, seed, attempt, session.mode,
                     time_limit_s=config["round_time_limit_s"], budget_total=config["budget"],
                     budget_remaining=config["budget"], briefing_opened_at=utc_now())
         session.rounds.append(rnd)
@@ -263,6 +330,8 @@ class Game:
         self._health, self.checks, self.impact = Health(), [], Impact()
         self.feed = Feed(rnd.seed, self.content, config["feed"])
         self.actions, self._requests = [], {}
+        self._lead, self._signal = self.link.scenarios[scenario_id]["leading_signal"], []
+        self.metrics, self._seq = deque(maxlen=METRIC_SAMPLES), 0
         self._log("state_change", **{"from": None, "to": rnd.state})
         self._task = asyncio.get_running_loop().create_task(self._run(rnd, retry))
         return rnd
@@ -274,7 +343,13 @@ class Game:
     async def _run(self, rnd: Round, retry: bool) -> None:
         reason = await self._preroll(rnd)
         while reason is None and rnd.state in LIVE:
-            reason = self._observe(rnd, await self.link.events.get())
+            watch = rnd.state == "ACTIVE" and not self.test_mode  # a test's clock is manual (CTL-19)
+            try:
+                event = await asyncio.wait_for(self.link.events.get(), TICK_GAP_S if watch else None)
+            except TimeoutError:
+                await self._auto_pause(rnd)
+                continue
+            reason = self._observe(rnd, event)
         if reason is None:
             await self._stop_sim()  # the round ended (timeout)
         elif rnd.state in LIVE:
@@ -301,6 +376,7 @@ class Game:
                 if self._alerts.page is not None:
                     rnd.t0_ms = t_ms
                     self._move(rnd, "BRIEFING")
+                    self._broadcast(self.snapshot(rnd))  # the pre-roll sent nothing (§3.2)
                     self.save()
                     return None
                 if t_ms > rnd.t_onset_ms + PREROLL_LIMIT_MS:
@@ -310,8 +386,8 @@ class Game:
 
     def _observe(self, rnd: Round, event: dict) -> str | None:
         """One link event for a live round. Returns an abort reason, if it ends the round."""
-        if event["type"] == "link.down":
-            return "sim_unavailable"
+        if event["type"] == "link.down":  # sim closes the link when its own isolation check fails
+            return "isolation_check_failed" if self.locked() else "sim_unavailable"
         if event["type"] == "evt.error":
             if event.get("code") == "internal_error":  # sim dropped its round
                 return "sim_unavailable"
@@ -324,13 +400,20 @@ class Game:
         rnd.t_onset_ms = fault["onset_ms"]
         since_t0 = None if rnd.t0_ms is None else (t_ms - rnd.t0_ms) // 1000 + 1
         self.checks = self._health.evaluate(event["services"], since_t0)
+        self._signal.append((t_ms, debrief.SIGNALS[self._lead["signal"]](event["services"])))
+        self.metrics.append({"t_ms": t_ms, "services": event["services"]})
         for alert in self._alerts.evaluate(event["services"], t_ms, armed=fault["active"]):
             self._log("alert", **{k: alert[k] for k in ("rule_id", "state", "is_page")})
+            self._broadcast({"type": "alert"} | alert)
         bad = event["bad_events"]
         self.impact.add(bad["counts"], bad["weights"], after_t0=rnd.t0_ms is not None and t_ms > rnd.t0_ms)
+        seen = len(self.feed.items)
         self.feed.add(t_ms, bad["counts"], all(c["passing"] for c in self.checks), not fault["active"], rnd.t0_ms)
+        for item in self.feed.items[seen:]:
+            self._broadcast({"type": "impact_event"} | item)
         if rnd.state == "ACTIVE":
             self._update(rnd, t_ms)
+        self._broadcast(self.snapshot(rnd))
         return None
 
     def _update(self, rnd: Round, t_ms: int) -> None:
@@ -343,11 +426,16 @@ class Game:
         if stable_ms >= NUDGE_AFTER_MS and not any(e["kind"] == "nudge" for e in self.events):
             self._log("nudge")
         if rnd.mode == "standard" and t_ms - rnd.t0_ms >= rnd.time_limit_s * 1000:
-            stable = stable_ms >= self.link.config["stability_window_s"] * 1000
-            rnd.outcome = "recovered_undeclared" if stable else "not_recovered"
-            rnd.ttr_s = (rnd.healthy_since_ms - rnd.t0_ms) / 1000 if stable else None
-            self._move(rnd, "TIMED_OUT")
-            self._finish(rnd)
+            self._close(rnd, "TIMED_OUT")
+
+    def _close(self, rnd: Round, to: str) -> None:
+        """TIMED_OUT, or a practice round ENDED: no declaration, so the outcome is stability alone (§6.5, D-02)."""
+        stable_ms = -1 if rnd.healthy_since_ms is None else self._tick["sim_time_ms"] - rnd.healthy_since_ms
+        stable = stable_ms >= self.link.config["stability_window_s"] * 1000
+        rnd.outcome = "recovered_undeclared" if stable else "not_recovered"
+        rnd.ttr_s = (rnd.healthy_since_ms - rnd.t0_ms) / 1000 if stable else None
+        self._move(rnd, to)
+        self._finish(rnd)
 
     def _finish(self, rnd: Round) -> None:
         """RESOLVED, TIMED_OUT or ENDED -> DEBRIEF, with the score."""
@@ -356,8 +444,19 @@ class Game:
                           impact_b=self.impact.scored, neutralized=rnd.held, budget_remaining=rnd.budget_remaining,
                           budget_total=rnd.budget_total, time_limit_s=rnd.time_limit_s, actions=self.actions,
                           premature=rnd.premature_declarations)
+        first_ms = debrief.first_signal_ms(self._signal, rnd.t_onset_ms, self._lead)
+        rnd.debrief = debrief.build(rnd, self.link.scenarios[rnd.scenario_id]["debrief_copy"],
+                                    self.link.config["score"], self.actions, self.events, first_ms)
         self._move(rnd, "DEBRIEF")
+        self._record(rnd)
         self.save()
+
+    def debrief(self, round_id: str) -> dict:
+        """GET /api/rounds/{id}/debrief (CTL-16): only once the round is in DEBRIEF."""
+        rnd = self.round(round_id)
+        if rnd.state != "DEBRIEF":
+            raise ApiError(409, "invalid_state", f"There is no debrief while the round is {rnd.state}.")
+        return rnd.debrief
 
     async def declare(self, round_id: str) -> Round:
         """POST /api/rounds/{id}/declare-resolved (CTL-14, §6.4)."""
@@ -384,11 +483,22 @@ class Game:
         raise ApiError(409, "not_stable", message, {"green_for_s": green_s, "required_s": required_s,
                                                      "penalty": penalty, "failing_checks": failing})
 
+    async def end(self, round_id: str) -> Round:
+        """POST /api/rounds/{id}/end (CTL-21): practice rounds end when the player chooses."""
+        rnd = self._current(round_id, ("ACTIVE", "PAUSED"))
+        if rnd.mode != "practice":
+            raise ApiError(409, "invalid_state", "Only practice rounds can be ended; this one runs until it is resolved or time runs out.")
+        self._unpause(rnd)
+        self._close(rnd, "ENDED")
+        self._stop_runner()
+        await self._stop_sim()
+        return rnd
+
     async def start(self, round_id: str) -> Round:
         rnd = self._current(round_id, ("BRIEFING",))
         if self.locked():
             raise ApiError(423, "locked", "A safety check failed, so the game is locked.")
-        await self._send({"type": "cmd.resume"})
+        await self._clock("cmd.resume")
         self._move(rnd, "ACTIVE")
         rnd.on_call_at = utc_now()
         self.save()
@@ -396,7 +506,7 @@ class Game:
 
     async def pause(self, round_id: str) -> Round:
         rnd = self._current(round_id, ("ACTIVE",))
-        await self._send({"type": "cmd.pause"})
+        await self._clock("cmd.pause")
         self._move(rnd, "PAUSED")
         self._paused_at = time.monotonic()
         self.save()
@@ -404,7 +514,7 @@ class Game:
 
     async def resume(self, round_id: str) -> Round:
         rnd = self._current(round_id, ("PAUSED",))
-        await self._send({"type": "cmd.resume"})
+        await self._clock("cmd.resume")
         self._move(rnd, "ACTIVE")
         self._unpause(rnd)
         self.save()
@@ -437,6 +547,7 @@ class Game:
                 self._requests[request["client_request_id"]] = e
             if rnd is self.session.current_round and self._tick is not None:
                 self.actions.append(self._new_action(request, None, "rejected") | {"reject_reason": e.code})
+                self._broadcast({"type": "action_update", "action": self.public_action(rnd, self.actions[-1])})
             raise
         self._requests[request["client_request_id"]] = response
         return response
@@ -475,7 +586,7 @@ class Game:
         if current and current():
             raise ApiError(409, "no_change", "That is already the current setting.")
         action = self._new_action(request, cost, "pending")
-        action["effect_class"] = catalog.effect_class(self.link.effect_matrices[rnd.scenario_id], kind, target, params)
+        action["effect_class"] = catalog.effect_class(self.link.scenarios[rnd.scenario_id]["effect_matrix"], kind, target, params)
         try:
             applied = await self.link.action({"action_id": action["id"], "type": kind, "target": target, "params": params})
         except LinkDown:
@@ -484,6 +595,7 @@ class Game:
         rnd.budget_remaining -= cost  # charged on acceptance, before the delay (§10.3)
         self.actions.append(action)
         self._log("action", id=action["id"], type=kind, target=target, status="pending")
+        self._broadcast({"type": "action_update", "action": self.public_action(rnd, action)})
         self.save()
         return {"action": self.public_action(rnd, action), "budget_remaining": rnd.budget_remaining,
                 "sandbox_target": catalog.sandbox_target(target)}
@@ -498,12 +610,14 @@ class Game:
         action["status"], action["effective_at_ms"] = "completed", future.result()
         self._log("action", action["effective_at_ms"], id=action["id"], type=action["type"], target=action["target"],
                   status="completed")
+        self._action_update(action)
 
     def _refund(self, action: dict) -> None:
         """sim never applied it: give the cost back (§10.3). The round is aborted by the link.down (CTL-20)."""
         action["status"] = "refunded"
         self.session.current_round.budget_remaining += action["cost"]
         self._log("action", id=action["id"], type=action["type"], target=action["target"], status="refunded")
+        self._action_update(action)
 
     def _log(self, kind: str, t_ms: int | None = None, **payload) -> None:
         """Append to the current round's event log: seq strictly increasing, stamped with sim time
@@ -514,16 +628,78 @@ class Game:
     def _move(self, rnd: Round, to: str, abort_reason: str | None = None) -> None:
         old = rnd.state
         rnd.move(to, abort_reason)
-        self._log("state_change", **{"from": old, "to": to}, **({"abort_reason": abort_reason} if abort_reason else {}))
+        change = {"from": old, "to": to} | ({"abort_reason": abort_reason} if abort_reason else {})
+        self._log("state_change", **change)
+        self._broadcast({"type": "state_change"} | change)
+
+    # The stream (CTL-18, §12.3). Every message is built from player-visible data: view() and
+    # public_action() strip the hidden fields before DEBRIEF, and the tick's `hidden` is never sent.
+
+    def _action_update(self, action: dict) -> None:
+        self._broadcast({"type": "action_update", "action": self.public_action(self.session.current_round, action)})
+
+    def _broadcast(self, message: dict) -> None:
+        rnd = self.session.current_round
+        if rnd.state == "PREPARING":
+            return  # the pre-roll is never shown live; BRIEFING opens with a full snapshot
+        self._seq += 1
+        message = message | {"seq": self._seq}
+        for queue, round_id in self._subscribers.items():
+            if round_id == rnd.id and not queue.full():
+                queue.put_nowait(message)
+
+    def snapshot(self, rnd: Round) -> dict:
+        tick = self._tick
+        return {"type": "snapshot", "seq": self._seq} | self.view(rnd) | {  # seq: the latest message it reflects
+            "services": tick["services"], "config": tick["config"], "recent_changes": tick["recent_changes"]}
+
+    def subscribe(self, round_id: str) -> asyncio.Queue:
+        """A stream client: a full snapshot now if the round is live, then every message (§6.5 refresh)."""
+        rnd = self.round(round_id)
+        queue: asyncio.Queue = asyncio.Queue(STREAM_QUEUE)
+        self._subscribers[queue] = rnd.id
+        if rnd is self.session.current_round and self._tick is not None and rnd.state != "PREPARING":
+            queue.put_nowait(self.snapshot(rnd))
+        return queue
+
+    def unsubscribe(self, queue: asyncio.Queue) -> None:
+        self._subscribers.pop(queue, None)
+
+    def metric_history(self, round_id: str, since_ms: int) -> dict:
+        """GET /api/rounds/{id}/metrics: the buffered player-visible samples after since_ms."""
+        rnd = self.round(round_id)
+        if rnd is not self.session.current_round or rnd.state == "PREPARING":
+            return {"samples": []}
+        return {"samples": [s for s in self.metrics if s["t_ms"] > since_ms]}
 
     def _unpause(self, rnd: Round) -> None:
         if self._paused_at is not None:
             rnd.paused_s += time.monotonic() - self._paused_at
             self._paused_at = None
 
+    async def _auto_pause(self, rnd: Round) -> None:
+        """Ticks stopped while ACTIVE (CTL-20): freeze the round as a player's pause would."""
+        self._move(rnd, "PAUSED")
+        self._paused_at = time.monotonic()
+        self._broadcast({"type": "system_notice", "code": "ticks_missing", "message": NOTICES["ticks_missing"]})
+        self.save()
+        try:
+            await self.link.send({"type": "cmd.pause"})
+        except LinkDown:
+            pass  # the link.down that follows aborts the round
+
+    async def fail_closed(self) -> None:
+        """The periodic isolation check failed (§5.6): abort a live round even while no ticks arrive."""
+        async with self.lock:
+            rnd = self.session.current_round if self.session else None
+            if rnd is not None and rnd.state in LIVE and self.locked():
+                await self._abort(rnd, "isolation_check_failed")
+
     async def _abort(self, rnd: Round, reason: str) -> None:
         self._stop_runner()
         self._move(rnd, "ABORTED", reason)
+        if reason in NOTICES:
+            self._broadcast({"type": "system_notice", "code": reason, "message": NOTICES[reason]})
         for action in self.actions:
             if action["status"] == "pending":
                 self._refund(action)
@@ -540,14 +716,16 @@ class Game:
     def view(self, rnd: Round) -> dict:
         """GET /api/rounds/{id}: never the seed; the scenario and onset only from the debrief (§3.2)."""
         # healthy_since would let the UI show a countdown, which §6.4 rules out.
-        hidden = ("seed", "session_id") + (() if rnd.state == "DEBRIEF" else
+        hidden = ("seed", "session_id", "debrief") + (() if rnd.state == "DEBRIEF" else
                                            ("scenario_id", "t_onset_ms", "healthy_since_ms", "held", "score"))
         out = {k: v for k, v in dataclasses.asdict(rnd).items() if k not in hidden}
         live = rnd is self.session.current_round and self._tick is not None
         t_ms = self._tick["sim_time_ms"] if live else None
         elapsed_s = (t_ms - rnd.t0_ms) / 1000 if live and rnd.t0_ms is not None else 0
+        practice = rnd.mode == "practice"  # D-02: no countdown, only the time elapsed
         return out | {
-            "t_ms": t_ms, "timer_remaining_s": max(0, rnd.time_limit_s - elapsed_s),  # from T0 only (§6.2)
+            "t_ms": t_ms, "timer_elapsed_s": elapsed_s,  # from T0 only (§6.2)
+            "timer_remaining_s": None if practice else max(0, rnd.time_limit_s - elapsed_s),
             "health_checks": self.checks if live else [],
             "alerts": list(self._alerts.alerts.values()) if live else [],
             "impact": self.impact.counters() if live else None,
