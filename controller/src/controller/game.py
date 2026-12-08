@@ -426,11 +426,16 @@ class Game:
         if stable_ms >= NUDGE_AFTER_MS and not any(e["kind"] == "nudge" for e in self.events):
             self._log("nudge")
         if rnd.mode == "standard" and t_ms - rnd.t0_ms >= rnd.time_limit_s * 1000:
-            stable = stable_ms >= self.link.config["stability_window_s"] * 1000
-            rnd.outcome = "recovered_undeclared" if stable else "not_recovered"
-            rnd.ttr_s = (rnd.healthy_since_ms - rnd.t0_ms) / 1000 if stable else None
-            self._move(rnd, "TIMED_OUT")
-            self._finish(rnd)
+            self._close(rnd, "TIMED_OUT")
+
+    def _close(self, rnd: Round, to: str) -> None:
+        """TIMED_OUT, or a practice round ENDED: no declaration, so the outcome is stability alone (§6.5, D-02)."""
+        stable_ms = -1 if rnd.healthy_since_ms is None else self._tick["sim_time_ms"] - rnd.healthy_since_ms
+        stable = stable_ms >= self.link.config["stability_window_s"] * 1000
+        rnd.outcome = "recovered_undeclared" if stable else "not_recovered"
+        rnd.ttr_s = (rnd.healthy_since_ms - rnd.t0_ms) / 1000 if stable else None
+        self._move(rnd, to)
+        self._finish(rnd)
 
     def _finish(self, rnd: Round) -> None:
         """RESOLVED, TIMED_OUT or ENDED -> DEBRIEF, with the score."""
@@ -477,6 +482,17 @@ class Game:
                    else f"Not yet — health checks have been green for {green_s} of the required {required_s} seconds.")
         raise ApiError(409, "not_stable", message, {"green_for_s": green_s, "required_s": required_s,
                                                      "penalty": penalty, "failing_checks": failing})
+
+    async def end(self, round_id: str) -> Round:
+        """POST /api/rounds/{id}/end (CTL-21): practice rounds end when the player chooses."""
+        rnd = self._current(round_id, ("ACTIVE", "PAUSED"))
+        if rnd.mode != "practice":
+            raise ApiError(409, "invalid_state", "Only practice rounds can be ended; this one runs until it is resolved or time runs out.")
+        self._unpause(rnd)
+        self._close(rnd, "ENDED")
+        self._stop_runner()
+        await self._stop_sim()
+        return rnd
 
     async def start(self, round_id: str) -> Round:
         rnd = self._current(round_id, ("BRIEFING",))
@@ -706,8 +722,10 @@ class Game:
         live = rnd is self.session.current_round and self._tick is not None
         t_ms = self._tick["sim_time_ms"] if live else None
         elapsed_s = (t_ms - rnd.t0_ms) / 1000 if live and rnd.t0_ms is not None else 0
+        practice = rnd.mode == "practice"  # D-02: no countdown, only the time elapsed
         return out | {
-            "t_ms": t_ms, "timer_remaining_s": max(0, rnd.time_limit_s - elapsed_s),  # from T0 only (§6.2)
+            "t_ms": t_ms, "timer_elapsed_s": elapsed_s,  # from T0 only (§6.2)
+            "timer_remaining_s": None if practice else max(0, rnd.time_limit_s - elapsed_s),
             "health_checks": self.checks if live else [],
             "alerts": list(self._alerts.alerts.values()) if live else [],
             "impact": self.impact.counters() if live else None,

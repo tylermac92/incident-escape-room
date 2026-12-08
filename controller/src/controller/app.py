@@ -247,6 +247,6 @@ app.include_router(test_api)
 
 # Last: a path parameter here would otherwise catch /actions and /declare-resolved.
 @app.post("/api/rounds/{round_id}/{verb}")
-async def lifecycle(round_id: str, verb: Literal["start", "pause", "resume", "restart"]) -> dict:
+async def lifecycle(round_id: str, verb: Literal["start", "pause", "resume", "restart", "end"]) -> dict:
     async with game.lock:
         return game.view(await getattr(game, verb)(round_id))
