@@ -51,6 +51,13 @@ export type Action = {
 export type FeedItem = {
   id: string; t_ms: number; kind: string; text: string; customer: { name: string; city: string } | null; pre_alert: boolean;
 };
+export type CatalogEntry = {
+  type: string; label: string; targets: (string | null)[]; params: Record<string, (boolean | string)[]>;
+  delay_s: number; description: string; side_effects: string; cost: number; sandbox: string;
+};
+export type ActionRequest = {
+  client_request_id: string; type: string; target: string | null; params: Record<string, boolean | string>;
+};
 export type RoundView = {
   id: string; attempt: number; mode: "standard" | "practice"; state: RoundState; t0_ms: number | null;
   time_limit_s: number; budget_total: number; budget_remaining: number; outcome: string | null;
@@ -98,5 +105,8 @@ export const api = {
   lifecycle: (id: string, verb: "start" | "pause" | "resume" | "restart" | "end") =>
     call<RoundView>("POST", `/rounds/${id}/${verb}`),
   declare: (id: string) => call<RoundView>("POST", `/rounds/${id}/declare-resolved`),
+  catalog: () => call<{ actions: CatalogEntry[] }>("GET", "/actions/catalog"),
+  act: (id: string, body: ActionRequest) =>
+    call<{ action: Action; budget_remaining: number; sandbox_target: string }>("POST", `/rounds/${id}/actions`, body),
   metrics: (id: string, sinceMs: number) => call<{ samples: Sample[] }>("GET", `/rounds/${id}/metrics?since_ms=${sinceMs}`),
 };

@@ -2,7 +2,7 @@
 // grid (centre), customer impact (right), and the tool drawer. It runs off the 1 Hz round stream.
 import { useEffect, useRef, useState } from "react";
 import type { Go } from "../App";
-import { api, type Alert, type RoundView, type Snapshot } from "../api";
+import { api, type Alert, type CatalogEntry, type RoundView, type Snapshot } from "../api";
 import { clock, crossed } from "../lib/timer";
 import { HealthPanel } from "./HealthPanel";
 import { Drawer } from "./Drawer";
@@ -16,6 +16,14 @@ const S = strings.console;
 export function Console({ roundId, go }: { roundId: string; go: Go }) {
   const feed = useRoundStream(roundId);
   const snapshot = feed.snapshot;
+  const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
+  useEffect(() => {
+    if (catalog !== null) return;
+    const load = () => api.catalog().then((c) => setCatalog(c.actions), () => undefined);
+    void load();
+    const timer = window.setInterval(load, 5000); // until the link to sim is up
+    return () => window.clearInterval(timer);
+  }, [catalog]);
   useEffect(() => {
     if (snapshot?.state === "DEBRIEF") go({ name: "debrief", roundId });
   }, [snapshot?.state, roundId, go]);
@@ -38,7 +46,7 @@ export function Console({ roundId, go }: { roundId: string; go: Go }) {
           <ImpactPanel snapshot={snapshot} />
         </section>
       </div>
-      <Drawer snapshot={snapshot} />
+      <Drawer snapshot={snapshot} catalog={catalog} patch={feed.patch} />
     </div>
   );
 }

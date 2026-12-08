@@ -1,14 +1,17 @@
 // The tool drawer (UI-04): Actions, Recent changes, Config and the Action log. Looking is free:
 // the evidence tabs only read the snapshot (§10.1).
 import { useState } from "react";
-import type { Config, Snapshot } from "../api";
+import type { CatalogEntry, Config, Snapshot } from "../api";
 import { fromAlert } from "../lib/timer";
 import { fill, strings } from "../strings";
+import { ActionsPanel, targetText, valueText } from "./ActionsPanel";
 
 const S = strings.console;
 const TABS = ["actions", "changes", "config", "log"] as const;
 
-export function Drawer({ snapshot }: { snapshot: Snapshot }) {
+export function Drawer({ snapshot, catalog, patch }: {
+  snapshot: Snapshot; catalog: CatalogEntry[] | null; patch: (v: Partial<Snapshot>) => void;
+}) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("actions");
   return (
     <section className="drawer" aria-label={S.drawer.label}>
@@ -21,9 +24,10 @@ export function Drawer({ snapshot }: { snapshot: Snapshot }) {
         ))}
       </div>
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="drawer-panel">
-        {tab === "changes" ? <RecentChanges snapshot={snapshot} />
+        {tab === "actions" ? <ActionsPanel snapshot={snapshot} catalog={catalog} patch={patch} />
+          : tab === "changes" ? <RecentChanges snapshot={snapshot} />
           : tab === "config" ? <ConfigPanel config={snapshot.config} />
-          : <p className="muted">{S.drawer.empty}</p>}
+          : <ActionLog snapshot={snapshot} catalog={catalog} />}
       </div>
     </section>
   );
@@ -73,5 +77,30 @@ function ConfigPanel({ config }: { config: Config }) {
         {group(C.caps, config.queue_cap, (v) => fill(C.msgs, { value: String(v) }))}
       </div>
     </>
+  );
+}
+
+// The Action log (UI-10): every action and rejected attempt, oldest first.
+function ActionLog({ snapshot, catalog }: { snapshot: Snapshot; catalog: CatalogEntry[] | null }) {
+  const L = strings.actions.log;
+  if (snapshot.actions.length === 0) return <p className="muted">{L.none}</p>;
+  const label = (type: string) => catalog?.find((c) => c.type === type)?.label ?? type;
+  return (
+    <table className="plain">
+      <thead>
+        <tr>{[L.time, L.action, L.target, L.cost, L.status].map((h) => <th key={h} scope="col">{h}</th>)}</tr>
+      </thead>
+      <tbody>
+        {snapshot.actions.map((a) => (
+          <tr key={a.id}>
+            <td>{fromAlert(a.submitted_at_ms, snapshot.t0_ms)}</td>
+            <td>{label(a.type)}</td>
+            <td><code>{targetText(a.target)}</code>{Object.values(a.params).map((v) => ` · ${valueText(v as boolean | string)}`)}</td>
+            <td>{a.cost ?? "—"}</td>
+            <td>{a.status === "rejected" ? fill(L.rejectedBecause, { reason: a.reject_reason ?? "" }) : L.statuses[a.status]}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

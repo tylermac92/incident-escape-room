@@ -153,3 +153,19 @@ table.plain th, table.plain td { text-align: left; padding: 3px 14px 3px 0; bord
 .feed-item { padding: 6px 0; border-bottom: 1px solid #eee; font-size: 0.9rem; }
 .feed-item q { quotes: "“" "”"; }
 .divider { font-size: 0.8rem; color: var(--muted); border-top: 2px solid var(--border); padding-top: 6px; margin: 10px 0 4px; }
+
+.confirm-all { display: block; margin-bottom: 8px; }
+.actions { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 8px; }
+.action-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; }
+.action-head { display: flex; justify-content: space-between; gap: 8px; }
+.action-cost { font-weight: 700; white-space: nowrap; }
+.action-card p { margin: 4px 0; }
+.action-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.inline-error { color: #a84a00; font-weight: 600; }
+dialog.confirm { border: 1px solid var(--text); border-radius: var(--radius); max-width: 480px; padding: 16px 20px; }
+dialog.confirm::backdrop { background: rgb(0 0 0 / 0.45); }
+.confirm-facts div { display: grid; grid-template-columns: 110px 1fr; gap: 8px; padding: 2px 0; }
+.confirm-facts dt { color: var(--muted); }
+.confirm-facts dd { margin: 0; }
+.sandbox-note { border-left: 4px solid var(--oi-blue); padding-left: 8px; }
+.confirm-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }

@@ -243,5 +243,56 @@
     "beforeAlert": "Before the alert",
     "from": "{name}, {city}",
     "announce": "Customer message: {text}"
+  },
+  "actions": {
+    "confirmAll": "Confirm all actions",
+    "confirmAllHint": "Actions costing 3 points or more always ask first. Saved in this browser only.",
+    "cost": "{cost} pt",
+    "costs": "{cost} pts",
+    "delay": "takes effect after {delay} s",
+    "target": "Target",
+    "run": "Run",
+    "running": "Sending…",
+    "loading": "Loading actions…",
+    "onlyActive": "Actions can be run while you're on call.",
+    "params": {
+      "enabled": "Set to",
+      "mode": "Mode"
+    },
+    "values": {
+      "true": "on",
+      "false": "off",
+      "backoff": "backoff",
+      "aggressive": "aggressive"
+    },
+    "everything": "every service",
+    "dialog": {
+      "target": "Target",
+      "cost": "Cost",
+      "delay": "Delay",
+      "sideEffects": "Side effects",
+      "budgetAfter": "Budget after",
+      "budgetAfterValue": "{remaining} of {total} points",
+      "jobsLost": "Queued jobs will be lost.",
+      "sandbox": "Simulated action: affects only this sandbox.",
+      "confirm": "Run action",
+      "cancel": "Cancel",
+      "seconds": "{delay} s"
+    },
+    "log": {
+      "time": "Time from alert",
+      "action": "Action",
+      "target": "Target",
+      "cost": "Cost",
+      "status": "Status",
+      "none": "No actions yet.",
+      "statuses": {
+        "pending": "pending",
+        "completed": "completed",
+        "refunded": "refunded (cost returned)",
+        "rejected": "rejected"
+      },
+      "rejectedBecause": "rejected: {reason}"
+    }
   }
 }
