@@ -21,6 +21,7 @@ import random
 import secrets
 import time
 import zlib
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -53,6 +54,8 @@ LIVE = ("PREPARING", "BRIEFING", "ACTIVE", "PAUSED")  # a controller restart abo
 NUDGE_AFTER_MS = 180_000  # stable this long without a declaration: one nudge (§6.4)
 PREROLL_LIMIT_MS = 900_000  # no page this long after onset: preroll_no_alert
 STEPS_PER_S = 10
+METRIC_SAMPLES = 900  # 15 minutes of 1 s samples, in memory only (§8.5)
+STREAM_QUEUE = 1000  # messages a slow stream client may fall behind by; its snapshots catch it up
 ABORT_REASONS = ("sim_unavailable", "controller_restart", "isolation_check_failed", "preroll_no_alert", "player_restart")
 
 
@@ -162,6 +165,9 @@ class Game:
         self._requests: dict = {}  # client_request_id -> the original response or ApiError
         self._lead: dict | None = None  # the scenario's leading signal (D-08)
         self._signal: list[tuple[int, float]] = []  # its value each tick, for the first visible signal
+        self.metrics: deque = deque(maxlen=METRIC_SAMPLES)  # {t_ms, services} per tick (CTL-18)
+        self._subscribers: dict[asyncio.Queue, str] = {}  # stream queue -> its round id
+        self._seq = 0  # the current round's stream message counter
 
     def save(self) -> None:
         if self.session is None:
@@ -297,6 +303,7 @@ class Game:
         self.feed = Feed(rnd.seed, self.content, config["feed"])
         self.actions, self._requests = [], {}
         self._lead, self._signal = self.link.scenarios[scenario_id]["leading_signal"], []
+        self.metrics, self._seq = deque(maxlen=METRIC_SAMPLES), 0
         self._log("state_change", **{"from": None, "to": rnd.state})
         self._task = asyncio.get_running_loop().create_task(self._run(rnd, retry))
         return rnd
@@ -335,6 +342,7 @@ class Game:
                 if self._alerts.page is not None:
                     rnd.t0_ms = t_ms
                     self._move(rnd, "BRIEFING")
+                    self._broadcast(self.snapshot(rnd))  # the pre-roll sent nothing (§3.2)
                     self.save()
                     return None
                 if t_ms > rnd.t_onset_ms + PREROLL_LIMIT_MS:
@@ -359,13 +367,19 @@ class Game:
         since_t0 = None if rnd.t0_ms is None else (t_ms - rnd.t0_ms) // 1000 + 1
         self.checks = self._health.evaluate(event["services"], since_t0)
         self._signal.append((t_ms, debrief.SIGNALS[self._lead["signal"]](event["services"])))
+        self.metrics.append({"t_ms": t_ms, "services": event["services"]})
         for alert in self._alerts.evaluate(event["services"], t_ms, armed=fault["active"]):
             self._log("alert", **{k: alert[k] for k in ("rule_id", "state", "is_page")})
+            self._broadcast({"type": "alert"} | alert)
         bad = event["bad_events"]
         self.impact.add(bad["counts"], bad["weights"], after_t0=rnd.t0_ms is not None and t_ms > rnd.t0_ms)
+        seen = len(self.feed.items)
         self.feed.add(t_ms, bad["counts"], all(c["passing"] for c in self.checks), not fault["active"], rnd.t0_ms)
+        for item in self.feed.items[seen:]:
+            self._broadcast({"type": "impact_event"} | item)
         if rnd.state == "ACTIVE":
             self._update(rnd, t_ms)
+        self._broadcast(self.snapshot(rnd))
         return None
 
     def _update(self, rnd: Round, t_ms: int) -> None:
@@ -483,6 +497,7 @@ class Game:
                 self._requests[request["client_request_id"]] = e
             if rnd is self.session.current_round and self._tick is not None:
                 self.actions.append(self._new_action(request, None, "rejected") | {"reject_reason": e.code})
+                self._broadcast({"type": "action_update", "action": self.public_action(rnd, self.actions[-1])})
             raise
         self._requests[request["client_request_id"]] = response
         return response
@@ -530,6 +545,7 @@ class Game:
         rnd.budget_remaining -= cost  # charged on acceptance, before the delay (§10.3)
         self.actions.append(action)
         self._log("action", id=action["id"], type=kind, target=target, status="pending")
+        self._broadcast({"type": "action_update", "action": self.public_action(rnd, action)})
         self.save()
         return {"action": self.public_action(rnd, action), "budget_remaining": rnd.budget_remaining,
                 "sandbox_target": catalog.sandbox_target(target)}
@@ -544,12 +560,14 @@ class Game:
         action["status"], action["effective_at_ms"] = "completed", future.result()
         self._log("action", action["effective_at_ms"], id=action["id"], type=action["type"], target=action["target"],
                   status="completed")
+        self._action_update(action)
 
     def _refund(self, action: dict) -> None:
         """sim never applied it: give the cost back (§10.3). The round is aborted by the link.down (CTL-20)."""
         action["status"] = "refunded"
         self.session.current_round.budget_remaining += action["cost"]
         self._log("action", id=action["id"], type=action["type"], target=action["target"], status="refunded")
+        self._action_update(action)
 
     def _log(self, kind: str, t_ms: int | None = None, **payload) -> None:
         """Append to the current round's event log: seq strictly increasing, stamped with sim time
@@ -560,7 +578,49 @@ class Game:
     def _move(self, rnd: Round, to: str, abort_reason: str | None = None) -> None:
         old = rnd.state
         rnd.move(to, abort_reason)
-        self._log("state_change", **{"from": old, "to": to}, **({"abort_reason": abort_reason} if abort_reason else {}))
+        change = {"from": old, "to": to} | ({"abort_reason": abort_reason} if abort_reason else {})
+        self._log("state_change", **change)
+        self._broadcast({"type": "state_change"} | change)
+
+    # The stream (CTL-18, §12.3). Every message is built from player-visible data: view() and
+    # public_action() strip the hidden fields before DEBRIEF, and the tick's `hidden` is never sent.
+
+    def _action_update(self, action: dict) -> None:
+        self._broadcast({"type": "action_update", "action": self.public_action(self.session.current_round, action)})
+
+    def _broadcast(self, message: dict) -> None:
+        rnd = self.session.current_round
+        if rnd.state == "PREPARING":
+            return  # the pre-roll is never shown live; BRIEFING opens with a full snapshot
+        self._seq += 1
+        message = message | {"seq": self._seq}
+        for queue, round_id in self._subscribers.items():
+            if round_id == rnd.id and not queue.full():
+                queue.put_nowait(message)
+
+    def snapshot(self, rnd: Round) -> dict:
+        tick = self._tick
+        return {"type": "snapshot", "seq": self._seq} | self.view(rnd) | {  # seq: the latest message it reflects
+            "services": tick["services"], "config": tick["config"], "recent_changes": tick["recent_changes"]}
+
+    def subscribe(self, round_id: str) -> asyncio.Queue:
+        """A stream client: a full snapshot now if the round is live, then every message (§6.5 refresh)."""
+        rnd = self.round(round_id)
+        queue: asyncio.Queue = asyncio.Queue(STREAM_QUEUE)
+        self._subscribers[queue] = rnd.id
+        if rnd is self.session.current_round and self._tick is not None and rnd.state != "PREPARING":
+            queue.put_nowait(self.snapshot(rnd))
+        return queue
+
+    def unsubscribe(self, queue: asyncio.Queue) -> None:
+        self._subscribers.pop(queue, None)
+
+    def metric_history(self, round_id: str, since_ms: int) -> dict:
+        """GET /api/rounds/{id}/metrics: the buffered player-visible samples after since_ms."""
+        rnd = self.round(round_id)
+        if rnd is not self.session.current_round or rnd.state == "PREPARING":
+            return {"samples": []}
+        return {"samples": [s for s in self.metrics if s["t_ms"] > since_ms]}
 
     def _unpause(self, rnd: Round) -> None:
         if self._paused_at is not None:

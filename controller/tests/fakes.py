@@ -96,7 +96,7 @@ class FakeSim:
         out = self.script(self.t_ms)
         if out is not None:
             self.events.put_nowait({
-                "type": "evt.tick", "sim_time_ms": self.t_ms, "services": out, "config": self.sim_config,
+                "type": "evt.tick", "sim_time_ms": self.t_ms, "services": out, "config": self.sim_config, "recent_changes": [],
                 "bad_events": {"counts": self.bad(self.t_ms), "weights": WEIGHTS},
                 "hidden": {"scenario_id": "x", "fault": {"active": self.t_ms > ONSET_MS, "onset_ms": ONSET_MS,
                                                           "neutralized": self.neutralized}}})

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 import isolation
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
@@ -144,6 +144,28 @@ def get_round(round_id: str) -> dict:
 @app.get("/api/rounds/{round_id}/debrief")
 def get_debrief(round_id: str) -> dict:
     return game.debrief(round_id)
+
+
+@app.get("/api/rounds/{round_id}/metrics")
+def get_metrics(round_id: str, since_ms: int = -1) -> dict:
+    return game.metric_history(round_id, since_ms)
+
+
+@app.websocket("/api/rounds/{round_id}/stream")
+async def stream(ws: WebSocket, round_id: str) -> None:
+    try:
+        queue = game.subscribe(round_id)
+    except ApiError:
+        await ws.close(code=4404)  # no such round
+        return
+    try:
+        await ws.accept()
+        while True:
+            await ws.send_json(await queue.get())
+    except (WebSocketDisconnect, RuntimeError):
+        pass  # the client left
+    finally:
+        game.unsubscribe(queue)
 
 
 @app.get("/api/actions/catalog")
