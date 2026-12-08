@@ -141,6 +141,11 @@ def get_round(round_id: str) -> dict:
     return game.view(game.round(round_id))
 
 
+@app.get("/api/rounds/{round_id}/debrief")
+def get_debrief(round_id: str) -> dict:
+    return game.debrief(round_id)
+
+
 @app.get("/api/actions/catalog")
 def action_catalog() -> dict:
     if link.config is None:

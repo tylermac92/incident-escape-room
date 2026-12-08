@@ -21,6 +21,8 @@ MATRIX = dict.fromkeys(["restart_service(api)", "restart_service(worker)", "rest
                         "set_feature_flag(receipt_export, on)", "set_feature_flag(checkout_banner, *)",
                         "set_retry_policy(api, backoff)", "set_retry_policy(worker, backoff)",
                         "set_retry_policy(*, aggressive)", "quarantine_head_message(jobs)", "purge_queue(jobs)"], "no_effect")
+DEBRIEF_COPY = {"explanation": "What broke.", "clues": ["Clue one.", "Clue two."], "takeaway": "Takeaway.",
+                "held": "It held.", "not_held": "It did not hold."}
 WEIGHTS = {"read_failed": 1, "read_slow": 1, "receipt_unavailable": 1, "order_rejected": 1, "order_delayed": 1,
            "order_lost": 3}
 
@@ -32,6 +34,13 @@ def services(error_pct=0.0, p95=100, jobs=1, worker_status="Up"):
             "ledger": {"status": "Up", "error_rate_pct": 0.0, "latency_p95_ms": 100,
                        "throughput_rps": {"api.first": 30.0, "api.retry": 0.0, "worker.first": 7.0, "worker.retry": 0.0},
                        "queue_depth": {"ledger.requests": 0}, "pool_in_use": {"ledger.db": {"used": 4.0, "max": 13}}}}
+
+
+def scenarios():
+    """The heartbeat's per-scenario data (D-25): a fresh copy, since tests may edit a matrix."""
+    return {sid: {"effect_matrix": dict(MATRIX), "debrief_copy": DEBRIEF_COPY,
+                  "leading_signal": {"signal": "ledger.pool_used", "direction": "up", "floor": 1}}
+            for sid in ("pool_leak", "poison_message", "retry_storm")}
 
 
 def after_onset(**bad):
@@ -48,7 +57,7 @@ class FakeSim:
 
     def __init__(self, script, bad=lambda t: {}, manual=False):
         self.script, self.bad, self.config, self.sent, self.manual = script, bad, CONFIG, [], manual
-        self.effect_matrices = {sid: dict(MATRIX) for sid in ("pool_leak", "poison_message", "retry_storm")}
+        self.scenarios = scenarios()
         self.events, self.t_ms, self.on_step, self._play = asyncio.Queue(), 0, None, None
         self.sim_config = {"flags": {"receipt_export": True, "checkout_banner": True},
                            "retry_policy": {"api": "backoff", "worker": "backoff"}}

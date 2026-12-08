@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from controller import actions as catalog
+from controller import debrief
 from controller.alerts import Alerts
 from controller.errors import ApiError
 from controller.feed import Feed
@@ -80,6 +81,7 @@ class Round:
     held: bool | None = None  # the root cause was neutralized at the end of the round (§6.4)
     score: dict | None = None  # components and total (CTL-15); aborted rounds have none
     abort_reason: str | None = None
+    debrief: dict | None = None  # built on entering DEBRIEF (CTL-16); served only by GET .../debrief
     # Wall-clock phase times, UTC (D-12).
     briefing_opened_at: str | None = None
     on_call_at: str | None = None
@@ -153,6 +155,8 @@ class Game:
         self.feed: Feed | None = None
         self.actions: list[dict] = []  # the current round's PlayerAction log (CTL-12, CTL-13)
         self._requests: dict = {}  # client_request_id -> the original response or ApiError
+        self._lead: dict | None = None  # the scenario's leading signal (D-08)
+        self._signal: list[tuple[int, float]] = []  # its value each tick, for the first visible signal
 
     def save(self) -> None:
         if self.session is None:
@@ -263,6 +267,7 @@ class Game:
         self._health, self.checks, self.impact = Health(), [], Impact()
         self.feed = Feed(rnd.seed, self.content, config["feed"])
         self.actions, self._requests = [], {}
+        self._lead, self._signal = self.link.scenarios[scenario_id]["leading_signal"], []
         self._log("state_change", **{"from": None, "to": rnd.state})
         self._task = asyncio.get_running_loop().create_task(self._run(rnd, retry))
         return rnd
@@ -324,6 +329,7 @@ class Game:
         rnd.t_onset_ms = fault["onset_ms"]
         since_t0 = None if rnd.t0_ms is None else (t_ms - rnd.t0_ms) // 1000 + 1
         self.checks = self._health.evaluate(event["services"], since_t0)
+        self._signal.append((t_ms, debrief.SIGNALS[self._lead["signal"]](event["services"])))
         for alert in self._alerts.evaluate(event["services"], t_ms, armed=fault["active"]):
             self._log("alert", **{k: alert[k] for k in ("rule_id", "state", "is_page")})
         bad = event["bad_events"]
@@ -356,8 +362,18 @@ class Game:
                           impact_b=self.impact.scored, neutralized=rnd.held, budget_remaining=rnd.budget_remaining,
                           budget_total=rnd.budget_total, time_limit_s=rnd.time_limit_s, actions=self.actions,
                           premature=rnd.premature_declarations)
+        first_ms = debrief.first_signal_ms(self._signal, rnd.t_onset_ms, self._lead)
+        rnd.debrief = debrief.build(rnd, self.link.scenarios[rnd.scenario_id]["debrief_copy"],
+                                    self.link.config["score"], self.actions, self.events, first_ms)
         self._move(rnd, "DEBRIEF")
         self.save()
+
+    def debrief(self, round_id: str) -> dict:
+        """GET /api/rounds/{id}/debrief (CTL-16): only once the round is in DEBRIEF."""
+        rnd = self.round(round_id)
+        if rnd.state != "DEBRIEF":
+            raise ApiError(409, "invalid_state", f"There is no debrief while the round is {rnd.state}.")
+        return rnd.debrief
 
     async def declare(self, round_id: str) -> Round:
         """POST /api/rounds/{id}/declare-resolved (CTL-14, §6.4)."""
@@ -475,7 +491,7 @@ class Game:
         if current and current():
             raise ApiError(409, "no_change", "That is already the current setting.")
         action = self._new_action(request, cost, "pending")
-        action["effect_class"] = catalog.effect_class(self.link.effect_matrices[rnd.scenario_id], kind, target, params)
+        action["effect_class"] = catalog.effect_class(self.link.scenarios[rnd.scenario_id]["effect_matrix"], kind, target, params)
         try:
             applied = await self.link.action({"action_id": action["id"], "type": kind, "target": target, "params": params})
         except LinkDown:
@@ -540,7 +556,7 @@ class Game:
     def view(self, rnd: Round) -> dict:
         """GET /api/rounds/{id}: never the seed; the scenario and onset only from the debrief (§3.2)."""
         # healthy_since would let the UI show a countdown, which §6.4 rules out.
-        hidden = ("seed", "session_id") + (() if rnd.state == "DEBRIEF" else
+        hidden = ("seed", "session_id", "debrief") + (() if rnd.state == "DEBRIEF" else
                                            ("scenario_id", "t_onset_ms", "healthy_since_ms", "held", "score"))
         out = {k: v for k, v in dataclasses.asdict(rnd).items() if k not in hidden}
         live = rnd is self.session.current_round and self._tick is not None

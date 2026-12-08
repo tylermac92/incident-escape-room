@@ -22,7 +22,7 @@ def test_effect_class_lookup():
 def test_pending_then_completed_with_a_hidden_effect_class(tmp_path):
     async def main():
         game, rnd, link = await on_call(tmp_path)
-        link.effect_matrices[rnd.scenario_id]["recycle_pool(ledger)"] = "fix"
+        link.scenarios[rnd.scenario_id]["effect_matrix"]["recycle_pool(ledger)"] = "fix"
         body = await game.act(rnd.id, request(1, "recycle_pool", "ledger"))
         await link.tick(4)
         assert game.view(rnd)["actions"][0]["status"] == "pending"

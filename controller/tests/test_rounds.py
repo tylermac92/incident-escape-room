@@ -3,6 +3,7 @@
 import itertools
 
 import pytest
+from fakes import scenarios
 from fastapi.testclient import TestClient
 
 from controller import app as app_module
@@ -44,7 +45,7 @@ def test_table_has_no_unknown_states():
 
 class FakeLink:
     def __init__(self):
-        self.sent, self.config, self.is_up = [], CONFIG, True
+        self.sent, self.config, self.is_up, self.scenarios = [], CONFIG, True, scenarios()
 
     def up(self):
         return self.is_up
