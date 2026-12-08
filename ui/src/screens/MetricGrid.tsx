@@ -1,9 +1,11 @@
 // The metric grid (UI-06, §9.1, §9.2, §9.5): one row per service, one column per metric family,
 // with a shared time cursor, a time range, legend toggles for breakdowns, and threshold lines.
 // The layout is the same in every round (§9.7); an error breakdown lists the reasons that occurred.
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Sample, Service, Services, Snapshot } from "../api";
 import { nearest, paths, timeWindow, yTop, type Range } from "../lib/charts";
+import { describeSeries } from "../lib/summary";
+import { fromAlert } from "../lib/timer";
 import { fill, strings } from "../strings";
 import { SERVICES, StatusChip } from "./HealthPanel";
 
@@ -83,10 +85,21 @@ export const CHARTS: ChartDef[] = [
 ];
 
 const show = (v: number | null) => (v === null ? "—" : String(Math.round(v * 10) / 10));
+type Drawn = Extract<ChartDef, { series: SeriesDef[] }>;
+const titleOf = (def: Drawn) => fill(M.chart, { service: def.service, family: M.families[def.family] });
+
+// One sentence per series, from the samples in view (UI-07). Reasons count only once they occur.
+function summaryOf(def: Drawn, series: SeriesDef[], samples: Sample[], minutes: number): string {
+  return series.map((s) => describeSeries(`${titleOf(def)}, ${s.label}`, M.units[def.unit],
+                                          samples.map((x) => s.get(x.services)), minutes, M.summary)).join(" ");
+}
+const withData = (def: Drawn, samples: Sample[]) =>
+  def.series.filter((s) => !s.reason || samples.some((x) => (s.get(x.services) ?? 0) > 0));
 
 export function MetricGrid({ snapshot, samples }: { snapshot: Snapshot; samples: Sample[] }) {
   const [range, setRange] = useState<Range>("15m");
   const [cursor, setCursor] = useState<number | null>(null);
+  const [detail, setDetail] = useState<Drawn | null>(null);
   const tEnd = samples.length ? samples[samples.length - 1].t_ms : 0;
   const [from, to] = timeWindow(range, tEnd, snapshot.t0_ms);
   const visible = useMemo(() => samples.filter((s) => s.t_ms >= from), [samples, from]);
@@ -118,7 +131,8 @@ export function MetricGrid({ snapshot, samples }: { snapshot: Snapshot; samples:
                     <span className="dash" title={c.dash} aria-label={c.dash}>—</span>
                   ) : (
                     <Chart def={c} samples={visible} from={from} to={to} cursor={cursor} setCursor={setCursor}
-                           lines={c.lines(snapshot, latest)} />
+                           lines={c.lines(snapshot, latest)} open={detail === c}
+                           onTable={() => setDetail(detail === c ? null : c)} />
                   )}
                 </td>
               ))}
@@ -126,16 +140,49 @@ export function MetricGrid({ snapshot, samples }: { snapshot: Snapshot; samples:
           ))}
         </tbody>
       </table>
+      {detail && <ChartTable def={detail} samples={visible} t0={snapshot.t0_ms} minutes={Math.round((to - from) / 60000)}
+                             close={() => setDetail(null)} />}
     </div>
+  );
+}
+
+// View as table (UI-07): the chart's series over the selected range, newest first, with its summary.
+function ChartTable({ def, samples, t0, minutes, close }: {
+  def: Drawn; samples: Sample[]; t0: number | null; minutes: number; close: () => void;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), [def]);
+  const series = withData(def, samples);
+  return (
+    <section className="chart-table" id="chart-table" aria-labelledby="chart-table-heading">
+      <h3 id="chart-table-heading" ref={heading} tabIndex={-1}>{titleOf(def)} ({M.units[def.unit]})</h3>
+      <p>{summaryOf(def, series, samples, minutes)}</p>
+      <div className="table-scroll" tabIndex={0} aria-label={titleOf(def)}>
+        <table>
+          <thead>
+            <tr><th scope="col">{M.detail.time}</th>{series.map((s) => <th key={s.id} scope="col">{s.label}</th>)}</tr>
+          </thead>
+          <tbody>
+            {[...samples].reverse().map((x) => (
+              <tr key={x.t_ms}>
+                <th scope="row">{fromAlert(x.t_ms, t0)}</th>
+                {series.map((s) => <td key={s.id}>{show(s.get(x.services))}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <button type="button" onClick={close}>{M.detail.close}</button>
+    </section>
   );
 }
 
 const W = 160;
 const H = 96;
 
-function Chart({ def, samples, from, to, cursor, setCursor, lines }: {
-  def: Extract<ChartDef, { series: SeriesDef[] }>; samples: Sample[]; from: number; to: number;
-  cursor: number | null; setCursor: (t: number | null) => void; lines: Line[];
+function Chart({ def, samples, from, to, cursor, setCursor, lines, open, onTable }: {
+  def: Drawn; samples: Sample[]; from: number; to: number;
+  cursor: number | null; setCursor: (t: number | null) => void; lines: Line[]; open: boolean; onTable: () => void;
 }) {
   const [on, setOn] = useState(() => Object.fromEntries(def.series.map((s) => [s.id, s.on])));
   const [byReason, setByReason] = useState(false);
@@ -146,7 +193,8 @@ function Chart({ def, samples, from, to, cursor, setCursor, lines }: {
   const top = yTop(values, lines.map((l) => l.value));
   const at = samples.length ? samples[nearest(samples.map((s) => s.t_ms), cursor ?? to)] : null;
   const { x, y } = scales(from, to, top);
-  const title = fill(strings.metrics.chart, { service: def.service, family: strings.metrics.families[def.family] });
+  const title = titleOf(def);
+  const summaryId = `summary-${def.service}-${def.family}`;
   const swatch = (s: SeriesDef) => {
     const i = def.series.indexOf(s);
     return (
@@ -159,7 +207,7 @@ function Chart({ def, samples, from, to, cursor, setCursor, lines }: {
   const value = (s: SeriesDef) => <span className="legend-value">{at ? show(s.get(at.services)) : "—"}</span>;
   return (
     <figure className="chart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title}
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title} aria-describedby={summaryId}
            onMouseMove={(e) => {
              const box = e.currentTarget.getBoundingClientRect();
              setCursor(from + ((e.clientX - box.left) / box.width) * (to - from));
@@ -193,7 +241,12 @@ function Chart({ def, samples, from, to, cursor, setCursor, lines }: {
           </span>
         ))}
         <span className="unit">{strings.metrics.units[def.unit]}</span>
+        <button type="button" className="legend-item table-toggle" aria-expanded={open} aria-controls="chart-table"
+                onClick={onTable}>
+          {M.table}
+        </button>
       </figcaption>
+      <p id={summaryId} className="sr-only">{summaryOf(def, shown, samples, Math.round((to - from) / 60000))}</p>
     </figure>
   );
 }
@@ -204,7 +257,7 @@ function scales(from: number, to: number, top: number) {
 
 // The series paths change once a second, not with the cursor: memoized so hovering stays cheap.
 const Lines = memo(function Lines({ def, shown, samples, from, to, top }: {
-  def: Extract<ChartDef, { series: SeriesDef[] }>; shown: SeriesDef[]; samples: Sample[]; from: number; to: number; top: number;
+  def: Drawn; shown: SeriesDef[]; samples: Sample[]; from: number; to: number; top: number;
 }) {
   const { x, y } = scales(from, to, top);
   return shown.map((s) => {

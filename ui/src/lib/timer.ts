@@ -11,3 +11,10 @@ export function crossed(before: number | null, now: number): number | null {
   if (before === null) return null; // the first reading after opening the console is not a crossing
   return ANNOUNCE_AT_S.find((t) => before > t && now <= t) ?? null;
 }
+
+// A sim time as an offset from the alert (T0): "−4:10" before it, "+2:05" after. Unknown T0: "".
+export function fromAlert(tMs: number, t0Ms: number | null): string {
+  if (t0Ms === null) return "";
+  const s = Math.round((tMs - t0Ms) / 1000);
+  return `${s < 0 ? "−" : "+"}${clock(Math.abs(s))}`;
+}

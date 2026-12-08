@@ -201,6 +201,19 @@
     },
     "chart": "{service} {family}",
     "toggle": "Show {series}",
-    "byReason": "by reason"
+    "byReason": "by reason",
+    "table": "View as table",
+    "detail": {
+      "close": "Close table",
+      "time": "Time from alert",
+      "summary": "Summary"
+    },
+    "summary": {
+      "series": "{name}: now {now} {unit}, between {low} and {high} over the last {minutes} min, {trend}.",
+      "none": "{name}: no data over the last {minutes} min.",
+      "rising": "rising",
+      "falling": "falling",
+      "steady": "steady"
+    }
   }
 }
