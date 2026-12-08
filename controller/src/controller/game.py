@@ -54,6 +54,13 @@ LIVE = ("PREPARING", "BRIEFING", "ACTIVE", "PAUSED")  # a controller restart abo
 NUDGE_AFTER_MS = 180_000  # stable this long without a declaration: one nudge (§6.4)
 PREROLL_LIMIT_MS = 900_000  # no page this long after onset: preroll_no_alert
 STEPS_PER_S = 10
+TICK_GAP_S = 3  # no tick this long while ACTIVE: pause, so nobody is timed without evidence (§13)
+GAME_PROBLEM = "This is a problem with the game, not part of the incident."
+NOTICES = {  # system_notice text (CTL-20); the UI shows these in the neutral game banner
+    "ticks_missing": f"The game stopped updating, so the round is paused. {GAME_PROBLEM}",
+    "sim_unavailable": f"The simulation stopped, so this round can't continue. {GAME_PROBLEM}",
+    "isolation_check_failed": f"A safety check failed, so the game is locked. {GAME_PROBLEM}",
+}
 METRIC_SAMPLES = 900  # 15 minutes of 1 s samples, in memory only (§8.5)
 STREAM_QUEUE = 1000  # messages a slow stream client may fall behind by; its snapshots catch it up
 ABORT_REASONS = ("sim_unavailable", "controller_restart", "isolation_check_failed", "preroll_no_alert", "player_restart")
@@ -336,7 +343,13 @@ class Game:
     async def _run(self, rnd: Round, retry: bool) -> None:
         reason = await self._preroll(rnd)
         while reason is None and rnd.state in LIVE:
-            reason = self._observe(rnd, await self.link.events.get())
+            watch = rnd.state == "ACTIVE" and not self.test_mode  # a test's clock is manual (CTL-19)
+            try:
+                event = await asyncio.wait_for(self.link.events.get(), TICK_GAP_S if watch else None)
+            except TimeoutError:
+                await self._auto_pause(rnd)
+                continue
+            reason = self._observe(rnd, event)
         if reason is None:
             await self._stop_sim()  # the round ended (timeout)
         elif rnd.state in LIVE:
@@ -373,8 +386,8 @@ class Game:
 
     def _observe(self, rnd: Round, event: dict) -> str | None:
         """One link event for a live round. Returns an abort reason, if it ends the round."""
-        if event["type"] == "link.down":
-            return "sim_unavailable"
+        if event["type"] == "link.down":  # sim closes the link when its own isolation check fails
+            return "isolation_check_failed" if self.locked() else "sim_unavailable"
         if event["type"] == "evt.error":
             if event.get("code") == "internal_error":  # sim dropped its round
                 return "sim_unavailable"
@@ -648,9 +661,29 @@ class Game:
             rnd.paused_s += time.monotonic() - self._paused_at
             self._paused_at = None
 
+    async def _auto_pause(self, rnd: Round) -> None:
+        """Ticks stopped while ACTIVE (CTL-20): freeze the round as a player's pause would."""
+        self._move(rnd, "PAUSED")
+        self._paused_at = time.monotonic()
+        self._broadcast({"type": "system_notice", "code": "ticks_missing", "message": NOTICES["ticks_missing"]})
+        self.save()
+        try:
+            await self.link.send({"type": "cmd.pause"})
+        except LinkDown:
+            pass  # the link.down that follows aborts the round
+
+    async def fail_closed(self) -> None:
+        """The periodic isolation check failed (§5.6): abort a live round even while no ticks arrive."""
+        async with self.lock:
+            rnd = self.session.current_round if self.session else None
+            if rnd is not None and rnd.state in LIVE and self.locked():
+                await self._abort(rnd, "isolation_check_failed")
+
     async def _abort(self, rnd: Round, reason: str) -> None:
         self._stop_runner()
         self._move(rnd, "ABORTED", reason)
+        if reason in NOTICES:
+            self._broadcast({"type": "system_notice", "code": reason, "message": NOTICES[reason]})
         for action in self.actions:
             if action["status"] == "pending":
                 self._refund(action)

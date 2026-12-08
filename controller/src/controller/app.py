@@ -54,6 +54,7 @@ async def recheck_isolation() -> None:
     while True:
         await asyncio.sleep(CHECK_INTERVAL_S)
         state["isolation"] = await asyncio.to_thread(isolation.run)
+        await game.fail_closed()  # sim's and the host's checks lock it too, between ticks
 
 
 @contextlib.asynccontextmanager
