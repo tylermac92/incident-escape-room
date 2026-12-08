@@ -234,5 +234,14 @@
     "ms": "{value} ms",
     "conns": "{value} connections",
     "msgs": "{value} messages"
+  },
+  "impact": {
+    "affected": "Customers affected, last 5 min",
+    "tickets": "Open support tickets",
+    "feed": "Customer messages",
+    "none": "No customer messages.",
+    "beforeAlert": "Before the alert",
+    "from": "{name}, {city}",
+    "announce": "Customer message: {text}"
   }
 }

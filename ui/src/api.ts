@@ -48,12 +48,16 @@ export type Action = {
   submitted_at_ms: number; effective_at_ms: number;
 };
 
+export type FeedItem = {
+  id: string; t_ms: number; kind: string; text: string; customer: { name: string; city: string } | null; pre_alert: boolean;
+};
 export type RoundView = {
   id: string; attempt: number; mode: "standard" | "practice"; state: RoundState; t0_ms: number | null;
   time_limit_s: number; budget_total: number; budget_remaining: number; outcome: string | null;
   abort_reason: string | null; t_ms: number | null; timer_elapsed_s: number; timer_remaining_s: number | null;
   health_checks: Check[]; alerts: Alert[]; actions: Action[]; statuses: Record<string, string>; nudged: boolean;
   alert_thresholds: Record<string, number> | null;
+  impact: { customers_affected_5m: number; open_tickets: number } | null; feed: FeedItem[];
 };
 export type Config = {
   flags: Record<string, boolean>; retry_policy: Record<string, string>; timeout_ms: Record<string, number>;

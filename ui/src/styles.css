@@ -144,3 +144,12 @@ table.plain th, table.plain td { text-align: left; padding: 3px 14px 3px 0; bord
 .config-group dl { margin: 0; }
 .config-group dl div { display: flex; gap: 8px; }
 .config-group dd { margin: 0; }
+
+.counters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 10px; }
+.counters div { border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; }
+.counters dt { font-size: 0.75rem; color: var(--muted); }
+.counters dd { margin: 0; font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.feed { list-style: none; margin: 0; padding: 0; }
+.feed-item { padding: 6px 0; border-bottom: 1px solid #eee; font-size: 0.9rem; }
+.feed-item q { quotes: "“" "”"; }
+.divider { font-size: 0.8rem; color: var(--muted); border-top: 2px solid var(--border); padding-top: 6px; margin: 10px 0 4px; }
