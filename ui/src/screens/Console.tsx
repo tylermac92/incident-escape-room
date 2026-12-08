@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Go } from "../App";
 import { api, type Alert, type RoundView, type Snapshot } from "../api";
 import { clock, crossed } from "../lib/timer";
+import { HealthPanel } from "./HealthPanel";
 import { useRoundStream } from "../stream";
 import { fill, strings } from "../strings";
 
@@ -24,7 +25,9 @@ export function Console({ roundId, go }: { roundId: string; go: Go }) {
       {feed.notice && snapshot.state !== "ABORTED" && <p className="notice game" role="status">{feed.notice.message}</p>}
       {snapshot.state === "ABORTED" && <Aborted round={snapshot} go={go} />}
       <div className="regions">
-        <section className="region region-left" aria-label={S.regions.health} />
+        <section className="region region-left" aria-label={S.regions.health}>
+          <HealthPanel snapshot={snapshot} />
+        </section>
         <section className="region region-center" aria-label={S.regions.metrics} />
         <section className="region region-right" aria-label={S.regions.impact} />
       </div>

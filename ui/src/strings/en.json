@@ -99,5 +99,40 @@
   "summary": {
     "heading": "Session summary",
     "newSession": "Start a new session"
+  },
+  "health": {
+    "servicesHeading": "Services",
+    "checksHeading": "Health checks",
+    "status": {
+      "Up": "Up",
+      "Restarting": "Restarting",
+      "Crash-looping": "Crash-looping"
+    },
+    "passing": "passing",
+    "failing": "failing",
+    "pending": "Change pending on {target} · {seconds} s",
+    "everything": "everything",
+    "nudge": "Things look steady. Ready to declare?",
+    "dismiss": "Dismiss",
+    "checks": {
+      "api_errors": "api errors",
+      "api_latency": "api latency (p95)",
+      "worker_errors": "worker errors",
+      "worker_status": "worker status",
+      "ledger_errors": "ledger errors",
+      "ledger_latency": "ledger latency (p95)",
+      "ledger_pool": "ledger.db pool",
+      "ledger_requests": "ledger.requests",
+      "ledger_retry_share": "ledger retry share",
+      "jobs_backlog": "jobs backlog"
+    },
+    "values": {
+      "pct": "{value}% · passes below {threshold}%",
+      "ms": "{value} ms · passes below {threshold} ms",
+      "status": "{value} · passes when {threshold}",
+      "share": "{value}% · passes below {threshold}%",
+      "count": "{value} queued · passes below {threshold}",
+      "backlog": "{depth} messages, trend {slope}/s · passes below {threshold} and not rising"
+    }
   }
 }

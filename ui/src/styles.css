@@ -86,3 +86,19 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .drawer [role="tab"] { border: none; border-bottom: 3px solid transparent; border-radius: 0; }
 .drawer [role="tab"][aria-selected="true"] { border-bottom-color: var(--oi-blue); font-weight: 600; }
 .drawer-panel { padding: 10px 14px; min-height: 120px; }
+
+.region h2 { font-size: 1rem; margin: 4px 0 8px; }
+.services, .checks { list-style: none; margin: 0 0 12px; padding: 0; }
+.services li { padding: 4px 0; }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1.5px solid; font-size: 0.85rem; font-weight: 600; }
+.chip-up { color: var(--ok); }
+.chip-restarting { color: #8a5f00; } /* --oi-orange darkened for text, 5.6:1 */
+.chip-crash-looping { color: #a84a00; background: #fdf0e6; }
+.check { display: flex; gap: 8px; padding: 4px 0; border-bottom: 1px solid #eee; }
+.check-icon { font-weight: 700; width: 1.2em; text-align: center; }
+.check.pass .check-icon, .check.pass .check-state { color: var(--ok); }
+.check.fail .check-icon, .check.fail .check-state { color: #a84a00; }
+.pending { font-size: 0.85rem; display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.spinner { width: 12px; height: 12px; border: 2px solid var(--border); border-top-color: var(--oi-blue); border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.nudge { border: 1.5px solid var(--ok); border-radius: var(--radius); padding: 8px; margin-bottom: 12px; }

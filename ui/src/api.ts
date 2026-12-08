@@ -39,7 +39,8 @@ export type Service = {
 export type Services = { api: Service; worker: Service; ledger: Service };
 export type Sample = { t_ms: number; services: Services };
 
-export type Check = { id: string; passing: boolean; value: number | string; threshold: number | string };
+type CheckValue = number | string | { depth: number; slope: number };
+export type Check = { id: string; passing: boolean; value: CheckValue; threshold: CheckValue };
 export type Alert = { rule_id: string; state: "FIRING" | "CLEARED"; is_page: boolean; text: string; fired_at_ms: number };
 export type Action = {
   id: string; type: string; target: string | null; params: Record<string, unknown>; cost: number | null;
@@ -51,7 +52,7 @@ export type RoundView = {
   id: string; attempt: number; mode: "standard" | "practice"; state: RoundState; t0_ms: number | null;
   time_limit_s: number; budget_total: number; budget_remaining: number; outcome: string | null;
   abort_reason: string | null; t_ms: number | null; timer_elapsed_s: number; timer_remaining_s: number | null;
-  health_checks: Check[]; alerts: Alert[]; actions: Action[]; statuses: Record<string, string>;
+  health_checks: Check[]; alerts: Alert[]; actions: Action[]; statuses: Record<string, string>; nudged: boolean;
 };
 export type Snapshot = RoundView & {
   seq: number; services: Services; config: Record<string, unknown>; recent_changes: { t_ms: number; text: string }[];

@@ -732,4 +732,5 @@ class Game:
             "feed": self.feed.items if live else [],
             "actions": [self.public_action(rnd, a) for a in self.actions] if live else [],
             "statuses": {name: s["status"] for name, s in self._tick["services"].items()} if live else {},
+            "nudged": live and any(e["kind"] == "nudge" for e in self.events),  # the one-time prompt (§6.4)
         }
