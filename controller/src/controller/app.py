@@ -98,7 +98,8 @@ async def internal_error(_request: Request, exc: Exception) -> JSONResponse:
 
 @app.get("/api/health/live")
 def live() -> dict:
-    return {"status": "live"}
+    """Also the scenario-pack version for the UI footer (REL-01); it arrives with sim's heartbeat."""
+    return {"status": "live", "pack_version": link.pack_version}
 
 
 @app.get("/api/health/ready")

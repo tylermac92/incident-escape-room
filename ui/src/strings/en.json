@@ -2,6 +2,33 @@
   "app": {
     "title": "Incident Escape Room",
     "simulationLabel": "SIMULATION · Larkspur Goods sandbox",
-    "devRibbon": "DEV BUILD"
+    "devRibbon": "DEV BUILD",
+    "loading": "Loading…"
+  },
+  "footer": {
+    "build": "Build {version}",
+    "pack": "Scenario pack {version}",
+    "packUnknown": "Scenario pack not loaded yet"
+  },
+  "errors": {
+    "unreachable": "Can't reach the game. This is a problem with the game, not part of the incident."
+  },
+  "welcome": {
+    "heading": "Welcome",
+    "start": "Start session"
+  },
+  "briefing": {
+    "heading": "Briefing"
+  },
+  "console": {
+    "heading": "Incident console"
+  },
+  "debrief": {
+    "heading": "Debrief",
+    "nextRound": "Continue"
+  },
+  "summary": {
+    "heading": "Session summary",
+    "newSession": "Start a new session"
   }
 }

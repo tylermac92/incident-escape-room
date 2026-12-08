@@ -4,7 +4,7 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build && sh nginx/check.sh
+RUN npm test && npm run build && sh nginx/check.sh
 
 # Dev mode only (ENV-12, compose.dev.yaml): the Vite dev server with the locked dependencies.
 # ./ui is mounted read-only at /src/ui, so imports resolve to /src/node_modules from this stage.
