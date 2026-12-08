@@ -68,6 +68,7 @@
     "pause": "Pause",
     "resume": "Resume",
     "declare": "Declare resolved",
+    "declarePenalty": "−{points} points for declaring too early.",
     "regions": {
       "health": "Status and health",
       "metrics": "Metrics",

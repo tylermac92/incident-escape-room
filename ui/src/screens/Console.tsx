@@ -2,7 +2,7 @@
 // grid (centre), customer impact (right), and the tool drawer. It runs off the 1 Hz round stream.
 import { useEffect, useRef, useState } from "react";
 import type { Go } from "../App";
-import { api, type Alert, type CatalogEntry, type RoundView, type Snapshot } from "../api";
+import { api, ApiError, type Alert, type CatalogEntry, type RoundView, type Snapshot } from "../api";
 import { clock, crossed } from "../lib/timer";
 import { HealthPanel } from "./HealthPanel";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -67,7 +67,10 @@ function TopBar({ snapshot, apply, go }: { snapshot: Snapshot; apply: (v: Partia
       apply(view);
       if (view.state === "DEBRIEF") go({ name: "debrief", roundId: view.id });
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : strings.errors.unreachable); // e.g. "Not yet — …" (§12.3)
+      const text = e instanceof Error ? e.message : strings.errors.unreachable;
+      // A premature declaration: the server's "Not yet — …" plus the penalty, which is 0 past the cap (§11.3).
+      const penalty = e instanceof ApiError && e.code === "not_stable" ? Number(e.details.penalty) : 0;
+      setMessage(penalty > 0 ? `${text} ${fill(S.declarePenalty, { points: penalty })}` : text);
     }
     setBusy(false);
   };
