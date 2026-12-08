@@ -45,6 +45,7 @@ def test_play_is_streamed_without_hidden_fields_until_the_debrief(tmp_path):
     assert actions == ["pending", "completed"]
     snapshot = next(m for m in messages if m["type"] == "snapshot")
     assert {"services", "config", "recent_changes", "health_checks", "timer_remaining_s", "budget_remaining"} <= set(snapshot)
+    assert snapshot["alert_thresholds"]["api_latency_p95_ms"] == 1000
 
 
 def test_nothing_is_streamed_during_the_preroll(tmp_path):

@@ -134,5 +134,73 @@
       "count": "{value} queued · passes below {threshold}",
       "backlog": "{depth} messages, trend {slope}/s · passes below {threshold} and not rising"
     }
+  },
+  "metrics": {
+    "heading": "Metrics",
+    "range": "Time range",
+    "ranges": {
+      "5m": "5 min",
+      "15m": "15 min",
+      "alert": "Since alert"
+    },
+    "families": {
+      "latency": "Latency",
+      "errors": "Error rate",
+      "throughput": "Throughput",
+      "queue": "Queue depth",
+      "pool": "Pool usage"
+    },
+    "glossary": {
+      "latency": "How long requests take, in milliseconds, over the last 10 s. p95: 95% of requests were faster.",
+      "errors": "Share of finished requests (or job attempts) that failed, over the last 10 s, by reason.",
+      "throughput": "Requests finished per second, averaged over the last 10 s.",
+      "queue": "Messages waiting or in progress, sampled each second.",
+      "pool": "Connections checked out, averaged over the second, out of the pool's size."
+    },
+    "units": {
+      "ms": "ms",
+      "pct": "%",
+      "rps": "/s",
+      "msgs": "msgs",
+      "conns": "conns"
+    },
+    "dash": {
+      "apiQueue": "api has no queue: it handles each request as it arrives."
+    },
+    "series": {
+      "p50": "p50",
+      "p95": "p95",
+      "attemptP95": "attempt p95",
+      "total": "total",
+      "timeout": "timeout",
+      "pool_timeout": "pool_timeout",
+      "queue_full": "queue_full",
+      "downstream_timeout": "downstream_timeout",
+      "crash": "crash",
+      "unavailable": "unavailable",
+      "read": "read",
+      "receipt_export": "receipt_export",
+      "order": "order",
+      "attempts": "attempts",
+      "completed": "completed",
+      "api.first": "api first",
+      "api.retry": "api retry",
+      "worker.first": "worker first",
+      "worker.retry": "worker retry",
+      "jobs": "jobs",
+      "headAttempts": "head delivery attempts",
+      "dlq": "jobs.dlq",
+      "ledgerRequests": "ledger.requests",
+      "inUse": "in use"
+    },
+    "lines": {
+      "check": "health check",
+      "alert": "alert",
+      "cap": "cap",
+      "size": "pool size"
+    },
+    "chart": "{service} {family}",
+    "toggle": "Show {series}",
+    "byReason": "by reason"
   }
 }

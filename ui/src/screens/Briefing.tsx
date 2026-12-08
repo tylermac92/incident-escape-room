@@ -104,8 +104,8 @@ function SystemMap() {
         {arrow(120, 168)}
         {arrow(280, 328)}
         {arrow(440, 488)}
-        <path d="M65,50 C65,8 545,8 545,46" className="map-arrow" markerEnd="url(#head)" fill="none" />
-        <text x={305} y={22} textAnchor="middle" className="map-note">{strings.briefing.mapReads}</text>
+        <path d="M65,50 C65,16 545,16 545,46" className="map-arrow" markerEnd="url(#head)" fill="none" />
+        <text x={305} y={14} textAnchor="middle" className="map-note">{strings.briefing.mapReads}</text>
       </svg>
     </figure>
   );

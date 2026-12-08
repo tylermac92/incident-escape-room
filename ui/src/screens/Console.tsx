@@ -5,6 +5,7 @@ import type { Go } from "../App";
 import { api, type Alert, type RoundView, type Snapshot } from "../api";
 import { clock, crossed } from "../lib/timer";
 import { HealthPanel } from "./HealthPanel";
+import { MetricGrid } from "./MetricGrid";
 import { useRoundStream } from "../stream";
 import { fill, strings } from "../strings";
 
@@ -28,7 +29,9 @@ export function Console({ roundId, go }: { roundId: string; go: Go }) {
         <section className="region region-left" aria-label={S.regions.health}>
           <HealthPanel snapshot={snapshot} />
         </section>
-        <section className="region region-center" aria-label={S.regions.metrics} />
+        <section className="region region-center" aria-label={S.regions.metrics}>
+          <MetricGrid snapshot={snapshot} samples={feed.samples} />
+        </section>
         <section className="region region-right" aria-label={S.regions.impact} />
       </div>
       <Drawer />

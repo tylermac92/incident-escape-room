@@ -53,6 +53,7 @@ export type RoundView = {
   time_limit_s: number; budget_total: number; budget_remaining: number; outcome: string | null;
   abort_reason: string | null; t_ms: number | null; timer_elapsed_s: number; timer_remaining_s: number | null;
   health_checks: Check[]; alerts: Alert[]; actions: Action[]; statuses: Record<string, string>; nudged: boolean;
+  alert_thresholds: Record<string, number> | null;
 };
 export type Snapshot = RoundView & {
   seq: number; services: Services; config: Record<string, unknown>; recent_changes: { t_ms: number; text: string }[];
