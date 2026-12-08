@@ -14,8 +14,16 @@
     "unreachable": "Can't reach the game. This is a problem with the game, not part of the incident."
   },
   "welcome": {
-    "heading": "Welcome",
-    "start": "Start session"
+    "heading": "Incident Escape Room",
+    "intro": "Three short on-call shifts at a pretend online store. Find what's wrong, fix it with as little change as you can, and declare it resolved once it's stable.",
+    "safety": "Everything you see is a simulation of a made-up store running on your computer. Actions here only change the simulation. Never practice these actions on real systems; use the sandbox.",
+    "statusLabel": "Environment",
+    "ready": "Sandbox verified: local only",
+    "starting": "Starting… waiting for the simulation.",
+    "problem": "Environment problem: the game can't start right now. This is a problem with the game, not part of the incident.",
+    "locked": "Safety check failed — the game has stopped. Run make down and then make up.",
+    "start": "Start session",
+    "starting_session": "Starting…"
   },
   "briefing": {
     "heading": "Briefing"

@@ -48,3 +48,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+.welcome .safety { border-left: 4px solid var(--oi-blue); padding: 8px 12px; background: var(--panel); }
+.env { padding: 10px 14px; border-radius: var(--radius); }
+.env-ready { color: var(--ok); border: 1px solid var(--ok); background: var(--panel); }
