@@ -26,7 +26,23 @@
     "starting_session": "Starting…"
   },
   "briefing": {
-    "heading": "Briefing"
+    "heading": "Briefing",
+    "round": "Round {n} of {total}",
+    "rules": [
+      "You're on call for Larkspur Goods (a pretend store simulated on your machine). An alert just fired.",
+      "You have **{minutes} minutes** and a **change budget of {budget} points**. Looking is free; changes cost points.",
+      "Fixes that touch less are cheaper. **Restart everything** works, but it's expensive and customers notice.",
+      "When you think it's fixed, watch the health checks. Only **declare resolved** when everything has stayed green for a full minute.",
+      "You score points for fast recovery, low customer impact, a fix that actually holds, and leftover budget."
+    ],
+    "mapHeading": "How the store fits together",
+    "mapDescription": "Orders go from api into the jobs queue, worker takes them from jobs and writes them to ledger, and api also reads from ledger directly.",
+    "mapReads": "reads",
+    "preparing": "Preparing the round…",
+    "ready": "The alert is waiting for you.",
+    "aborted": "The round couldn't be prepared. This is a problem with the game, not part of the incident.",
+    "retry": "Try again",
+    "goOnCall": "Go on call"
   },
   "console": {
     "heading": "Incident console"
