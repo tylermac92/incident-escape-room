@@ -62,3 +62,27 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .map-arrow { stroke: var(--text); stroke-width: 1.5; }
 .map-head { fill: var(--text); }
 .map-note { fill: var(--muted); font-size: 13px; }
+
+.console { display: flex; flex-direction: column; gap: var(--gap); }
+.topbar { display: grid; grid-template-columns: auto 1fr auto auto auto; gap: 16px; align-items: center;
+          background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; }
+.sim-label { font-weight: 700; letter-spacing: 0.04em; border: 2px solid var(--text); padding: 4px 8px; border-radius: var(--radius); }
+.alert-banner { padding: 6px 10px; border-radius: var(--radius); }
+.alert-banner.firing { border: 2px solid var(--bad); color: #7a3600; background: #fdf0e6; }
+.alert-banner.cleared { border: 2px dashed var(--ok); }
+.alert-banner .secondary { font-size: 0.9rem; }
+.timer { display: flex; align-items: center; gap: 8px; }
+.timer-text { font-size: 1.4rem; font-variant-numeric: tabular-nums; font-weight: 700; }
+.ring-track { fill: none; stroke: var(--border); stroke-width: 4; }
+.ring { fill: none; stroke: var(--oi-blue); stroke-width: 4; }
+.budget meter { width: 140px; }
+.small, .muted { color: var(--muted); font-size: 0.85rem; }
+.topbar-buttons { display: flex; gap: 8px; }
+.topbar-message { grid-column: 1 / -1; margin: 0; }
+.regions { display: grid; grid-template-columns: 280px 1fr 300px; gap: var(--gap); align-items: start; }
+.region { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; min-height: 200px; }
+.drawer { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.drawer [role="tablist"] { display: flex; gap: 4px; padding: 6px 6px 0; border-bottom: 1px solid var(--border); }
+.drawer [role="tab"] { border: none; border-bottom: 3px solid transparent; border-radius: 0; }
+.drawer [role="tab"][aria-selected="true"] { border-bottom-color: var(--oi-blue); font-weight: 600; }
+.drawer-panel { padding: 10px 14px; min-height: 120px; }

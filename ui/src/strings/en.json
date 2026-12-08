@@ -45,7 +45,52 @@
     "goOnCall": "Go on call"
   },
   "console": {
-    "heading": "Incident console"
+    "heading": "Incident console",
+    "connecting": "Connecting to the game…",
+    "reconnecting": "Reconnecting to the game…",
+    "alert": {
+      "page": "Page",
+      "firing": "FIRING",
+      "cleared": "CLEARED",
+      "clearedHint": "Alert cleared — verify before declaring.",
+      "secondary": "Also firing",
+      "none": "No alert"
+    },
+    "timer": {
+      "label": "Time left",
+      "elapsedLabel": "Time on call",
+      "announce": "{time} left"
+    },
+    "budget": {
+      "label": "Change budget",
+      "left": "{remaining} of {total} points left"
+    },
+    "pause": "Pause",
+    "resume": "Resume",
+    "paused": "Paused — the clock is stopped.",
+    "declare": "Declare resolved",
+    "regions": {
+      "health": "Status and health",
+      "metrics": "Metrics",
+      "impact": "Customer impact"
+    },
+    "drawer": {
+      "label": "Tools",
+      "actions": "Actions",
+      "changes": "Recent changes",
+      "config": "Config",
+      "log": "Action log",
+      "empty": "Nothing to show yet."
+    },
+    "aborted": {
+      "sim_unavailable": "The simulation stopped, so this round can't continue.",
+      "controller_restart": "The game restarted, so this round can't continue.",
+      "isolation_check_failed": "Safety check failed — the game has stopped. Run make down and then make up.",
+      "preroll_no_alert": "The round couldn't be prepared.",
+      "player_restart": "This round was restarted.",
+      "gameProblem": "This is a problem with the game, not part of the incident.",
+      "restart": "Restart round"
+    }
   },
   "debrief": {
     "heading": "Debrief",
