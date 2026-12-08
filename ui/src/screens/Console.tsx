@@ -5,6 +5,7 @@ import type { Go } from "../App";
 import { api, type Alert, type RoundView, type Snapshot } from "../api";
 import { clock, crossed } from "../lib/timer";
 import { HealthPanel } from "./HealthPanel";
+import { Drawer } from "./Drawer";
 import { MetricGrid } from "./MetricGrid";
 import { useRoundStream } from "../stream";
 import { fill, strings } from "../strings";
@@ -34,7 +35,7 @@ export function Console({ roundId, go }: { roundId: string; go: Go }) {
         </section>
         <section className="region region-right" aria-label={S.regions.impact} />
       </div>
-      <Drawer />
+      <Drawer snapshot={snapshot} />
     </div>
   );
 }
@@ -146,26 +147,5 @@ function Aborted({ round, go }: { round: Snapshot; go: Go }) {
       <p><span aria-hidden="true">⚙ </span>{S.aborted[reason]} {reason !== "player_restart" && S.aborted.gameProblem}</p>
       {reason !== "isolation_check_failed" && <button onClick={restart}>{S.aborted.restart}</button>}
     </div>
-  );
-}
-
-const TABS = ["actions", "changes", "config", "log"] as const;
-
-function Drawer() {
-  const [tab, setTab] = useState<(typeof TABS)[number]>("actions");
-  return (
-    <section className="drawer" aria-label={S.drawer.label}>
-      <div role="tablist" aria-label={S.drawer.label}>
-        {TABS.map((t) => (
-          <button key={t} role="tab" id={`tab-${t}`} aria-selected={tab === t} aria-controls={`panel-${t}`}
-                  onClick={() => setTab(t)}>
-            {S.drawer[t]}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="drawer-panel">
-        <p className="muted">{S.drawer.empty}</p>
-      </div>
-    </section>
   );
 }

@@ -136,3 +136,11 @@ button.legend-item:hover { text-decoration: underline; }
 .table-scroll table { border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .table-scroll th, .table-scroll td { padding: 2px 10px; text-align: right; border-bottom: 1px solid #eee; }
 .table-scroll thead th { position: sticky; top: 0; background: var(--panel); }
+
+table.plain { border-collapse: collapse; }
+table.plain th, table.plain td { text-align: left; padding: 3px 14px 3px 0; border-bottom: 1px solid #eee; vertical-align: top; }
+.config { display: flex; flex-wrap: wrap; gap: 8px 32px; }
+.config-group h3 { font-size: 0.9rem; margin: 0 0 4px; }
+.config-group dl { margin: 0; }
+.config-group dl div { display: flex; gap: 8px; }
+.config-group dd { margin: 0; }

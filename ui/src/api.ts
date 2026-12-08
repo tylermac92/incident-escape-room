@@ -55,8 +55,12 @@ export type RoundView = {
   health_checks: Check[]; alerts: Alert[]; actions: Action[]; statuses: Record<string, string>; nudged: boolean;
   alert_thresholds: Record<string, number> | null;
 };
+export type Config = {
+  flags: Record<string, boolean>; retry_policy: Record<string, string>; timeout_ms: Record<string, number>;
+  pool_size: Record<string, number>; queue_cap: Record<string, number>;
+};
 export type Snapshot = RoundView & {
-  seq: number; services: Services; config: Record<string, unknown>; recent_changes: { t_ms: number; text: string }[];
+  seq: number; services: Services; config: Config; recent_changes: { t_ms: number; text: string }[];
 };
 
 async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {

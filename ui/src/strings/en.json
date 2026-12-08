@@ -215,5 +215,24 @@
       "falling": "falling",
       "steady": "steady"
     }
+  },
+  "changes": {
+    "time": "Time from alert",
+    "change": "Change",
+    "yesterday": "Yesterday",
+    "none": "No recent changes."
+  },
+  "config": {
+    "note": "Read-only. Actions change these settings.",
+    "flags": "Feature flags",
+    "retry": "Retry policy",
+    "timeouts": "Timeouts",
+    "pools": "Pool sizes",
+    "caps": "Queue caps",
+    "on": "on",
+    "off": "off",
+    "ms": "{value} ms",
+    "conns": "{value} connections",
+    "msgs": "{value} messages"
   }
 }
