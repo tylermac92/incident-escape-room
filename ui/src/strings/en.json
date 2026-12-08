@@ -67,7 +67,6 @@
     },
     "pause": "Pause",
     "resume": "Resume",
-    "paused": "Paused — the clock is stopped.",
     "declare": "Declare resolved",
     "regions": {
       "health": "Status and health",
@@ -294,5 +293,20 @@
       },
       "rejectedBecause": "rejected: {reason}"
     }
+  },
+  "pause": {
+    "heading": "Paused",
+    "body": "The clock is stopped and nothing changes in the simulation until you resume.",
+    "resume": "Resume",
+    "restart": "Restart round",
+    "reset": "Reset session",
+    "restartTitle": "Restart this round?",
+    "restartBody": "You'll start this incident again from the briefing, with a full budget and a fresh timer. This attempt won't be scored.",
+    "resetTitle": "Reset the session?",
+    "resetBody": "You'll start a new session of three rounds from round 1. Results already saved are kept.",
+    "confirmRestart": "Restart round",
+    "confirmReset": "Reset session",
+    "cancel": "Cancel",
+    "timerPaused": "paused"
   }
 }

@@ -169,3 +169,13 @@ dialog.confirm::backdrop { background: rgb(0 0 0 / 0.45); }
 .confirm-facts dd { margin: 0; }
 .sandbox-note { border-left: 4px solid var(--oi-blue); padding-left: 8px; }
 .confirm-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+.console { position: relative; }
+.dashboard { display: flex; flex-direction: column; gap: var(--gap); }
+.dashboard.paused { filter: blur(6px); user-select: none; }
+.pause-overlay { position: absolute; top: 140px; left: 50%; transform: translateX(-50%); z-index: 10; width: 440px;
+                 background: var(--panel); border: 2px solid var(--text); border-radius: var(--radius); padding: 16px 20px;
+                 box-shadow: 0 8px 30px rgb(0 0 0 / 0.25); }
+.pause-overlay h2 { margin-top: 0; }
+.pause-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.timer.frozen .ring { stroke: var(--muted); }
