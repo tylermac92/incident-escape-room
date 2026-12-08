@@ -12,12 +12,15 @@ and the round enters BRIEFING. One task per round is the only reader of link.eve
 """
 
 import asyncio
+import base64
 import dataclasses
+import importlib.metadata
 import json
 import os
 import random
 import secrets
 import time
+import zlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,6 +37,7 @@ from controller.link import HEARTBEAT_TIMEOUT_S, LinkDown
 
 SCENARIO_IDS = ("pool_leak", "poison_message", "retry_storm")  # the closed set sim also enforces
 SESSION_FILE = Path("/data/session.json")
+BUILD_VERSION = importlib.metadata.version("escape-controller")
 
 # §6.1. BRIEFING -> ABORTED is not in the diagram; it is for game failures only (sim lost, isolation).
 TRANSITIONS = {
@@ -141,6 +145,7 @@ class Game:
 
     def __init__(self, link, locked, path: Path = SESSION_FILE):
         self.link, self.locked, self.path = link, locked, path  # locked() -> True while LOCKED (§5.6)
+        self.results = path.with_name("results.jsonl")  # one line per completed round (CTL-17)
         self.session: Session | None = None
         self.lock = asyncio.Lock()  # one lifecycle request at a time
         self._paused_at: float | None = None
@@ -167,6 +172,30 @@ class Game:
             os.replace(tmp, self.path)
         except OSError as e:  # the game still works; only a controller restart would lose it (§13)
             print(f"controller: could not save {self.path}: {e}", flush=True)
+
+    def _append(self, line: dict) -> bool:
+        """Add a line to results.jsonl. False if it could not be written; the game goes on (§13)."""
+        try:
+            with self.results.open("a") as f:
+                f.write(json.dumps(line) + "\n")
+            return True
+        except OSError as e:
+            print(f"controller: could not save {self.results}: {e}", flush=True)
+            return False
+
+    def _record(self, rnd: Round) -> None:
+        """The round's result (CTL-17): no player data, no metric samples; the event log compressed."""
+        line = {k: v for k, v in dataclasses.asdict(rnd).items() if k not in ("state", "abort_reason", "debrief")}
+        log = base64.b64encode(zlib.compress(json.dumps(self.events).encode())).decode()
+        line |= {"pack_version": self.link.pack_version, "build_version": BUILD_VERSION,
+                 "first_signal_ms": rnd.debrief["first_signal_ms"], "actions": self.actions, "events_zlib_b64": log}
+        if not self._append(line):
+            rnd.debrief["note"] = debrief.SAVE_FAILED
+
+    def _close_debrief(self, rnd: Round) -> None:
+        """The player left the debrief: its results line is already written, so add a follow-up (D-12)."""
+        rnd.debrief_closed_at = utc_now()
+        self._append({"round_id": rnd.id, "debrief_closed_at": rnd.debrief_closed_at})
 
     def load(self) -> None:
         try:
@@ -206,7 +235,7 @@ class Game:
         if session.debriefed() < len(session.round_order):
             raise ApiError(409, "invalid_state", "The session still has rounds to play.")
         session.status = "complete"
-        session.current_round.debrief_closed_at = utc_now()
+        self._close_debrief(session.current_round)
         self.save()
         return session
 
@@ -246,7 +275,7 @@ class Game:
         if current is None:
             scenario_id, attempt = session.round_order[0], 1
         elif current.state == "DEBRIEF":
-            current.debrief_closed_at = utc_now()
+            self._close_debrief(current)
             session.current_index += 1
             scenario_id, attempt = session.round_order[session.current_index], 1
         elif current.state == "ABORTED":
@@ -366,6 +395,7 @@ class Game:
         rnd.debrief = debrief.build(rnd, self.link.scenarios[rnd.scenario_id]["debrief_copy"],
                                     self.link.config["score"], self.actions, self.events, first_ms)
         self._move(rnd, "DEBRIEF")
+        self._record(rnd)
         self.save()
 
     def debrief(self, round_id: str) -> dict:

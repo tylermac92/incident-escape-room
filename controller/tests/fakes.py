@@ -57,7 +57,7 @@ class FakeSim:
 
     def __init__(self, script, bad=lambda t: {}, manual=False):
         self.script, self.bad, self.config, self.sent, self.manual = script, bad, CONFIG, [], manual
-        self.scenarios = scenarios()
+        self.scenarios, self.pack_version = scenarios(), "1.0.0"
         self.events, self.t_ms, self.on_step, self._play = asyncio.Queue(), 0, None, None
         self.sim_config = {"flags": {"receipt_export": True, "checkout_banner": True},
                            "retry_policy": {"api": "backoff", "worker": "backoff"}}

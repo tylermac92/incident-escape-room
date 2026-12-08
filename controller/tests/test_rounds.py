@@ -45,7 +45,7 @@ def test_table_has_no_unknown_states():
 
 class FakeLink:
     def __init__(self):
-        self.sent, self.config, self.is_up, self.scenarios = [], CONFIG, True, scenarios()
+        self.sent, self.config, self.is_up, self.scenarios, self.pack_version = [], CONFIG, True, scenarios(), "1.0.0"
 
     def up(self):
         return self.is_up
